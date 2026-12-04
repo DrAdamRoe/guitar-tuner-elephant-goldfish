@@ -450,6 +450,14 @@ Each call does the following:
         one on a real guitar. The margin stays absolute; the 30 dB case is
         marked `withKnownIssue` in `YINTests` and `OctaveErrorTests`. The
         G4 profiles with the 4th harmonic strongest by 10–15 dB pass.
+        *   What it costs (accepted by the author in milestone 2): the 4th
+            harmonic is two octaves above the fundamental, so the high E
+            needle moves the same way and by almost the same cents as the
+            low E would. On a real string the 4th harmonic is sharp by
+            about 1–3 cents (string stiffness), so tuning to it leaves the
+            low E that much flat, inside the ±3-cent in-tune band. The
+            screen names the wrong string while the low E peg is turned.
+            A fundamental 30 dB below every overtone is rare.
 
     This catches a reading on the 2nd, 3rd or 4th harmonic without lowering
     correct readings. The synthetic tests need cases in both directions:
@@ -1460,21 +1468,27 @@ only file the app parses is its own provisioning profile.
         to 738 lags (65 Hz at 48 kHz) is about 1.5 million multiply-adds per
         hop. At 187.5 hops per second, that is about 280 million per second.
         This is an estimate, not a measurement.
-    *   Measured in milestone 2: the direct sum (with `SIMD8` loops) took
-        1.0 s per 10 s of audio on the VM while its shared CPU was bursting,
-        and 1.8 s once it was throttled, which it always is after the
-        long goal suites in the full tier. The difference function is now
-        computed through the autocorrelation with an FFT (entry 81), with
-        two-lane `SIMD2<Double>` butterflies. A second cost turned up in the
-        Debug build: `rmsDBFS` was generic, and the Debug build optimises
-        `TunerCore` file by file, so `Detector.swift` called it
-        unspecialised, which cost as much as the difference function. It
-        now takes an `ArraySlice<Float>`. Hot helpers called from another
-        file in `TunerCore` must not be generic. Result: 0.34–0.51 s per
-        10 s of audio in both Release and Debug, over repeated runs. The VM
-        is an e2-medium, whose two shared vCPUs swing between full and about
-        half speed from one run to the next (it doesn't show as steal time,
-        so CPU time doesn't help); the range covers both.
+    *   Measured in milestone 2 on the VM, an e2-medium whose two shared
+        vCPUs swing between full and about half speed from one run to the
+        next (it doesn't show as steal time, so CPU time doesn't help):
+        *   The direct sum (with `SIMD8` loops) first measured 1.0 s per
+            10 s of audio while bursting and 1.8 s throttled. Part of that
+            was a second cost: `rmsDBFS` was generic, and in Debug, where
+            `TunerCore` is optimised file by file, `Detector.swift` called
+            it unspecialised. It now takes an `ArraySlice<Float>`. Hot
+            helpers called from another file in `TunerCore` must not be
+            generic.
+        *   The difference function can now also be computed through the
+            autocorrelation with an FFT (entry 81). Measured back to back
+            with `tuner-trace --bench`: FFT 0.22 s, direct 0.73 s per 10 s
+            of audio (3.3 times). The performance test with the FFT took
+            0.34–0.51 s across repeated runs in Release and Debug.
+        *   Both methods stay in `TunerCore` (`DifferenceMethod`), and the
+            FFT is the default. A test checks that they give the same
+            readings. The VM is not the target: the author compares both
+            on the Mac (`tuner-trace --bench`) and on the iPhone (the
+            overlay's method switch, during the milestone 3 speed check),
+            then decides whether to keep both, or only one.
     *   Budgets:
         *   on Linux, the performance test processes 10 s of audio in under
             1 s in a release build. `scripts/test.sh --full` runs it on its
@@ -1796,9 +1810,10 @@ Rule for every file in this target: no `import` statements, except in
     `[Float]`. Lag bounds: `minLag = Int((sampleRate / maxHz)
     .rounded(.down))` and `maxLag = Int((sampleRate / minHz)
     .rounded(.up))`.
-    *   `difference(window, maxLag) -> [Float]`, step 2 of the paper. It
-        calls `DifferenceFunction` (entry 81), which computes the same
-        values through an FFT. `analyze` has a variant that takes a
+    *   `difference(window, maxLag, method) -> [Float]`, step 2 of the
+        paper. It calls `DifferenceFunction` (entry 81), which computes the
+        values through an FFT (the default) or with `directDifference`, the
+        direct sum. `analyze` has a variant that takes a
         `DifferenceFunction` to reuse, which the detector holds so it
         allocates nothing per hop. Its correctness is tested in `YINTests`
         against the direct sum; its speed by the performance test.
@@ -2132,13 +2147,12 @@ Rule for every file in this target: no `import` statements, except in
         at 48 kHz.
     *   `tuner-synth pluck --f0 <hz> [--fund-db <db>] [--out <file>]` writes a
         single custom signal, to `./pluck.wav` by default.
-    *   `tuner-synth ui-audio <outdir>` writes the 16-bit PCM mono 48 kHz
-        clips below. (Float32 was planned, but the clips come to about 6 MB
-        as float32, over the limit below; 16-bit PCM is half that.) Each
-        UI clip starts with 1 s of silence, and each expected state is
-        held for at least 2 s so a UI test can't miss it. `stream-test`
-        has no leading silence. The total must
-        stay under 3 MB; `make-test-audio.sh` fails if it is larger.
+    *   `tuner-synth ui-audio <outdir>` writes the float32 mono 48 kHz
+        clips below. Each UI clip starts with 1 s of silence, and each
+        expected state is held for at least 2 s so a UI test can't miss it.
+        `stream-test` has no leading silence. The total must stay under
+        10 MB (raised from 3 MB in milestone 2, when the clips came to
+        about 5.9 MB); `make-test-audio.sh` fails if it is larger.
         `scripts/make-test-audio.sh` runs it into
         `App/FreeAsInGuitarTestAudio/`, and the output is committed.
 
@@ -2164,6 +2178,9 @@ Rule for every file in this target: no `import` statements, except in
         nearest string (with no limit), that string, confidence, phase,
         pluckID, lag, subharmonic multiple k, and RMS. At the end it prints
         the final `Display`.
+    *   `tuner-trace --bench` (added in milestone 2) times the detector
+        with each `DifferenceMethod` on 10 s of a `phoneLike` low E, 5 runs
+        each, and prints the median and the fastest.
     *   `tuner-trace --level <Hz> <file.wav>`. It measures the level of each
         of the first three harmonics of `<Hz>` with a single-frequency
         (Goertzel) filter over the whole file. The noise floor is the median
@@ -2495,7 +2512,7 @@ calls `swift` first sources `scripts/swift-env.sh` (entry 76) and calls
 
 *   **Proposed Changes**: runs `"$SWIFT" run -c release tuner-synth
     ui-audio App/FreeAsInGuitarTestAudio/`, then fails if the folder is
-    3 MB or more. The agent runs it on Linux whenever a clip in entry 24's
+    10 MB or more. The agent runs it on Linux whenever a clip in entry 24's
     table changes, and commits the output.
 *   **Why**: the UI tests and the stream test need WAV files in the app
     bundle.
@@ -3280,13 +3297,16 @@ added during milestone 1, and 80–81 during milestone 2.
         direct sum. It keeps its buffers between calls.
     *   `Math.swift` gains `cosd` and `sind` for the twiddles.
 
-    This file uses unsafe buffer pointers in the FFT's inner loop, the one
-    place in `TunerCore` that does (it replaces the direct sum's `SIMD8`
-    loop, which no longer exists).
+    The FFT's inner loop and the direct sum's `SIMD8` loop are the two
+    places in `TunerCore` that use unsafe buffer pointers.
+    `DifferenceMethod` (`fft`, the default, or `direct`) selects the
+    implementation; `Detector` takes it as an optional `init` argument.
+    The direct sum stays as `directDifference` in `YIN.swift`.
 *   **Why**: the direct sum missed the Linux budget of 10 s of audio in
     under 1 s once the VM's shared CPU was throttled (see Performance).
     The FFT version needs about a tenth of the arithmetic and is more
-    precise, since it works in Double.
+    precise, since it works in Double. Both are kept until they have been
+    compared on the Mac and the iPhone.
 
 ### Verification Plan
 

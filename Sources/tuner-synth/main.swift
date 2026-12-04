@@ -85,10 +85,9 @@ func customPluck(_ args: ArraySlice<String>) {
   write(render(p), to: URL(fileURLWithPath: out), format: .float32)
 }
 
-/// The clips for the Mac UI tests and the stream test. Each UI clip starts
-/// with 1 s of silence and holds each expected state for at least 2 s.
-/// 16-bit PCM, not float32: the same clips as float32 would be about 6 MB,
-/// over the 3 MB limit.
+/// The clips for the Mac UI tests and the stream test, as float32. Each UI
+/// clip starts with 1 s of silence and holds each expected state for at
+/// least 2 s.
 func uiAudio(_ outdir: String) {
   let dir = directory(outdir)
   let lead = silence(seconds: 1, sampleRate: sampleRate)
@@ -113,7 +112,7 @@ func uiAudio(_ outdir: String) {
     ("stream-test", pluck(1, duration: 2)),
   ]
   for (name, samples) in clips {
-    write(samples, to: dir.appendingPathComponent("\(name).wav"), format: .pcm16)
+    write(samples, to: dir.appendingPathComponent("\(name).wav"), format: .float32)
   }
 }
 

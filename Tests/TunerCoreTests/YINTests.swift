@@ -45,6 +45,18 @@ import TunerTestSupport
     }
   }
 
+  @Test func directDifferenceMatchesTheFormulaExactlyIncludingTail() {
+    // Window of 45 samples: one 32-sample block plus a tail of 13.
+    let x: [Float] = (0..<50).map { Float(($0 * 7) % 5) - 2 }
+    let maxLag = 5
+    let d = difference(x, maxLag: maxLag, method: .direct)
+    let expected = Self.directDifference(x, maxLag: maxLag)
+    #expect(d[0] == 0)
+    for tau in 1...maxLag {
+      #expect(Double(d[tau]) == expected[tau], "tau \(tau)")
+    }
+  }
+
   @Test func differenceMatchesTheFormulaOnASmallInput() {
     // Window of 13 samples plus maxLag 4: not a power of two.
     let x: [Float] = (0..<17).map { Float(($0 * 7) % 5) - 2 }
@@ -58,14 +70,15 @@ import TunerTestSupport
     }
   }
 
-  @Test func differenceMatchesTheFormulaAtFullSize() {
+  @Test(arguments: DifferenceMethod.allCases)
+  func differenceMatchesTheFormulaAtFullSize(method: DifferenceMethod) {
     // The detector's size at 48 kHz, on a pluck with noise.
     let (_, maxLag) = lagRange(sampleRate: Self.sr)
     let n = TunerConstants.windowSamples(sampleRate: Self.sr) + maxLag
     var p = Pluck.phoneLike(f0: 98)
     p.duration = Double(n) / Self.sr + 0.01
     let x = Array(render(p).prefix(n))
-    let d = difference(x, maxLag: maxLag)
+    let d = difference(x, maxLag: maxLag, method: method)
     let expected = Self.directDifference(x, maxLag: maxLag)
     let energy = expected.max()!
     for tau in 0...maxLag {
