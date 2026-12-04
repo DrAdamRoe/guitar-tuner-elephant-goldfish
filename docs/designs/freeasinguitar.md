@@ -342,7 +342,7 @@ The system has two halves:
  ┌────────────────────────────────┐
  │ AudioSource  (iOS layer)       │  AudioInput (mic) or FileAudioSource
  │  copies each buffer → .chunk   │  (tests); session, permission,
- └───────┬──────────────┬─────────┘  interruptions, route changes
+ └───────┬──────────────┬─────────┘  interruptions, engine resets 
          │              │
          │              │ system events (callback, main actor)
          │              └──────────────────────────────┐
