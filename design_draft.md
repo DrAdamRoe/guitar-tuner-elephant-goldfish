@@ -753,6 +753,214 @@ the detector. The aubio reference files are compared per recording, using the
 settled median. The two must agree on the octave and on the matched string,
 and their medians must be within ±2 cents.
 
+## Alternatives Considered
+
+### Interaction model
+
+#### Alternative A: Fixed low-to-high walkthrough as the only mode
+
+*   **Pros**:
+    *   The app always knows which string to expect, so an octave error is
+        caught by comparison ("not this string").
+    *   Simpler detection: no string matching.
+*   **Cons**:
+    *   A swipe after every string.
+    *   A second pass means stepping through all six strings again.
+    *   The hands leave the guitar.
+*   **Reason for Rejection**: Rejected by author: the brief chose this. During
+    drafting the author found automatic detection gives a better everyday
+    flow, because the detector already searches the full range. The
+    walkthrough is kept as guided mode, for the case where auto mode fails
+    (badly detuned or new strings).
+
+#### Alternative B: Auto-detect only, no guided mode
+
+*   **Pros**: one mode, the least UI, and nothing to explain.
+*   **Cons**: a string more than about 190 cents off is matched to its
+    neighbour, or shown as "unclear". The app can then tell the author to
+    tune the wrong way, and there is no way to correct it.
+*   **Reason for Rejection**: Rejected by author: new strings and a guitar
+    left untouched for a long time are real cases that need a fallback.
+
+#### Alternative C: Auto-detect, with tap-to-lock on any string
+
+*   **Pros**: no separate mode screen; a tap fixes the target string.
+*   **Cons**: lock and unlock are an invisible state that is easy to forget.
+    It has no clear way back to auto mode, and no guided order for a fully
+    detuned guitar.
+*   **Reason for Rejection**: Rejected by author in favour of a separate guided
+    mode behind one broken-string button.
+
+#### Alternative D: Guided mode with wrap-around for a second pass
+
+*   **Pros**: the whole tuning, two passes included, can stay in guided mode.
+*   **Cons**: it duplicates what auto mode does well. After one guided pass
+    every string is close enough for auto mode to match it.
+*   **Reason for Rejection**: Rejected by author: one guided pass, then
+    automatic return to auto mode.
+
+#### Alternative E: Auto-advance in guided mode once a string is in tune
+
+*   **Pros**: no swipe needed.
+*   **Cons**: it fires too early when the pitch passes through the in-tune
+    zone while the peg is being turned. The author loses control of when a
+    string is "done".
+*   **Reason for Rejection**: Rejected by author for this version. Swiping
+    left on high E is also what ends the guided pass.
+
+#### Alternative F: Naming the wrong string in guided mode ("that's D, not A")
+
+*   **Pros**: more informative.
+*   **Cons**: it needs reliable string identification inside guided mode,
+    which is the case where pitches are far from targets.
+*   **Reason for Rejection**: Rejected by author: "not this string" is enough,
+    and auto mode already names strings.
+
+### Pitch detection
+
+#### Alternative G: aubio as a linked C library
+
+*   **Pros**: mature and widely used, with three YIN variants. Builds on
+    Linux, macOS and iOS.
+*   **Cons**: GPL-3.0.
+*   **Reason for Rejection**: Rejected by author: the app may go on the App
+    Store under MIT. aubio is kept only as a dev-time test oracle, through its
+    command-line tool. Its source code is not read.
+
+#### Alternative H: AudioKit pitch tap
+
+*   **Pros**: a ready-made component in a widely used iOS audio framework.
+*   **Cons**:
+    *   A large, Apple-only framework that can't be tested on Linux.
+    *   Its tracker is FFT-based, with no demonstrated ±2-cent accuracy at
+        82 Hz.
+    *   It returns only a frequency, so the octave check and the confidence
+        rules can't be built in.
+*   **Reason for Rejection**: Rejected in review (concepts brief, round 1).
+
+#### Alternative I: Small Swift pitch libraries (Beethoven, Pitchy)
+
+*   **Pros**: Swift, MIT-licensed. Beethoven includes a YIN estimator.
+*   **Cons**: likely unmaintained, and tied to AVFoundation and Accelerate,
+    so they can't be tested on Linux.
+*   **Reason for Rejection**: Rejected in review. They may be read for
+    reference and credited in `THIRD_PARTY_NOTICES` if code is adapted.
+
+#### Alternative J: sevagh/pitch-detection (C++, MIT)
+
+*   **Pros**: YIN and MPM, permissive licence.
+*   **Cons**: its author supports only Linux, and calling C++ from Swift adds
+    build setup.
+*   **Reason for Rejection**: Rejected in review as a dependency. It may be
+    read for reference.
+
+#### Alternative K: FFT peak picking
+
+*   **Pros**: simple, and fast with Accelerate.
+*   **Cons**:
+    *   ±2 cents at 82 Hz needs seconds of audio per reading.
+    *   It reports the wrong octave when the fundamental is weak.
+    *   Accelerate doesn't exist on Linux.
+*   **Reason for Rejection**: Rejected in review.
+
+#### Alternative L: McLeod Pitch Method (MPM)
+
+*   **Pros**: similar accuracy to YIN, with a different normalisation.
+*   **Cons**: no advantage for this design. Its peak-picking rule doesn't map
+    as directly onto the "shortest clear period" check.
+*   **Reason for Rejection**: Rejected in review in favour of YIN, which also
+    matches the aubio oracle's algorithm for comparison.
+
+#### Alternative M: Apple SoundAnalysis or AVAudioUnitTimePitch
+
+*   **Pros**: built into iOS.
+*   **Cons**: neither measures fundamental frequency.
+*   **Reason for Rejection**: Rejected in review.
+
+### iOS layer
+
+#### Alternative N: Run analysis inside the tap callback
+
+*   **Pros**: fewest moving parts, lowest delay.
+*   **Cons**: the detector needs `@unchecked Sendable`, which turns off Swift
+    6's thread-safety checks for it. Audio backs up if one analysis outlasts
+    a chunk.
+*   **Reason for Rejection**: Rejected by author in favour of a dedicated
+    actor.
+
+#### Alternative O: A serial DispatchQueue owns the detector
+
+*   **Pros**: ordered processing, a familiar pattern.
+*   **Cons**: also needs `@unchecked Sendable`. Swift can't prove the
+    detector is only used on that queue.
+*   **Reason for Rejection**: Rejected by author in favour of a dedicated
+    actor. The actor's `AsyncStream` gives the same ordering with full
+    compile-time checking.
+
+#### Alternative P: Build timestamp for the expiry countdown
+
+*   **Pros**: no undocumented file format.
+*   **Cons**:
+    *   It needs a build script in the Xcode project, edited by hand on the
+        Mac.
+    *   It only estimates the expiry; it doesn't read the actual date.
+*   **Reason for Rejection**: Rejected in drafting in favour of reading
+    `ExpirationDate` from `embedded.mobileprovision`, which hides the
+    countdown if parsing fails. The concepts brief proposed the timestamp.
+
+#### Alternative Q: A Mac-run test target for the audio layer
+
+*   **Pros**: automated tests for permission, interruptions, and the WAV
+    path.
+*   **Cons**: AVAudioSession doesn't exist on macOS, and the Simulator can't
+    produce real interruptions or route changes.
+*   **Reason for Rejection**: Rejected in review (concepts brief, round 2).
+    Replaced by pure event mapping in the core plus a manual checklist on
+    the phone.
+
+### Verification and distribution
+
+#### Alternative R: A reference tuner as ground truth
+
+*   **Pros**: direct comparison on real plucks.
+*   **Cons**: clip-on tuners are often off by 1–3 cents, and the author
+    doesn't use one.
+*   **Reason for Rejection**: Rejected by author: their ear decides (G1).
+    Generated test tones give the objective check (G2).
+
+#### Alternative S: The 5th/7th-fret harmonic method for checking by ear
+
+*   **Pros**: a widely known way to check tuning by ear.
+*   **Cons**: it tunes pure intervals, which are about 2 cents off equal
+    temperament per string pair. A correct app would appear wrong.
+*   **Reason for Rejection**: Rejected in review. Only octave and unison
+    checks are used.
+
+#### Alternative T: Running aubio inside `swift test`
+
+*   **Pros**: always up to date.
+*   **Cons**: tests would fail on any machine without aubio installed,
+    including the Mac.
+*   **Reason for Rejection**: Rejected in review. Committed reference files
+    are used instead.
+
+#### Alternative U: TestFlight or a paid developer account now
+
+*   **Pros**: one-year signing, no weekly reinstall.
+*   **Cons**: $99 per year.
+*   **Reason for Rejection**: Rejected by author for this version. The paid
+    account is the fallback if the weekly reinstall stops the app being used.
+    AltStore/SideStore were deferred by author.
+
+#### Alternative V: Running the app in a macOS VM to tune
+
+*   **Pros**: no phone needed during development.
+*   **Cons**:
+    *   The virtual sound device can resample and delay audio.
+    *   macOS on non-Apple hardware breaks Apple's licence terms.
+*   **Reason for Rejection**: Rejected by author. The iPhone is the only
+    device whose readings count.
+
 ## Non-Functional Requirements
 
 *   **Privacy:**
