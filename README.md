@@ -1,0 +1,1 @@
+An app to tune a guitar with an iOS app. This is of course just an itch to strach to replace enshittified apps that do the same job, but it's also to keep learning how to code with agents. This time, I'll try Google's [Elephant-Goldfish Model](https://egm.dev/). 
