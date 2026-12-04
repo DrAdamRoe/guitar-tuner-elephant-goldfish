@@ -1,0 +1,12 @@
+Third-party notices for FreeAsInGuitar
+======================================
+
+This file lists third-party code that is included in, or adapted into, this
+repository, together with its copyright notice and licence text.
+
+At present it lists none: all code in this repository was written for it.
+
+If code is adapted from Beethoven (https://github.com/vadymmarkov/Beethoven)
+or sevagh/pitch-detection (https://github.com/sevagh/pitch-detection), both
+MIT-licensed, their copyright notices and licence text are added here, and
+the adapted files say so in a comment.

@@ -1515,7 +1515,7 @@ plan gives signatures and pseudocode, not full implementations.
 
 | # | Milestone | Done when | Files (entry numbers) |
 |---|---|---|---|
-| 1 | Toolchain and skeleton | `scripts/test.sh` passes on Linux with Swift 6.4.2; hooks installed | 1–9, 13, 19, 20, 22, 26–28, 37, 39, 40, 62–65, 76; 24 and 25 as stubs |
+| 1 | Toolchain and skeleton | `scripts/test.sh` passes on Linux with Swift 6.4.2; hooks installed | 1–9, 13, 19, 20, 22, 26–28, 37, 39, 40, 62–65, 76–79; 24 and 25 as stubs |
 | 2 | Core on synthetic signals | Fast and full tiers pass on Linux: suites G3, G4, G5, lock, scenarios, pure functions | 10–17, 21, 23–25 (full), 29–36, 38, 74, 75. Entries 31–34 (suites G3, G4, G5 and lock) may be committed early with `.disabled("until the detector exists")` once entries 10–12 compile; they are enabled before this milestone ends |
 | 3 | First iPhone build | `mac-check.sh` passes, including Simulator integration tests; the minimal screen (see entry 48) shows Hz, cents and the nearest string with overlay and capture on the phone; the speed check in entry 59 passes | 41–47, 48 (minimal), 52–54, 56 (only the `stream-test` clip), 57, 59, 66–73 |
 | 4 | Detector on the phone | G2 test tones read on the phone with the overlay; detector constants retuned; full tier still passes | changes to 9, 11 and 12 only |
@@ -1608,7 +1608,7 @@ The author's iPhone runs iOS 27.2.1, which Xcode 27.2 supports (confirmed
 ### Target Files to Create/Modify
 
 Entries are numbered for stable references, not in file order. Entries
-62–68 (scripts) follow entry 40; entries 69–76 come after entry 61.
+62–68 (scripts) follow entry 40; entries 69–79 come after entry 61.
 
 #### Repository root
 
@@ -3081,7 +3081,8 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
 #### Further entries
 
 Entries 62–68 are the scripts above, and entry 76 is a script too. These
-follow entry 61, so the earlier numbers stay stable.
+follow entry 61, so the earlier numbers stay stable. Entries 77–79 were
+added during milestone 1.
 
 ##### 69. Xcode-generated project files (Create, by Xcode)
 
@@ -3165,6 +3166,27 @@ follow entry 61, so the earlier numbers stay stable.
     otherwise `swift` on `PATH`.
 *   **Why**: one toolchain rule for every script, so a hook doesn't fail on
     the VM because the toolchain isn't on `PATH`.
+
+##### 77. `Tests/TunerCoreTests/ReadingTests.swift` (Create)
+
+*   **Proposed Changes**: `Reading.noSignal` has no pitch and keeps the
+    `pluckID`.
+*   **Why**: added in milestone 1. Every public function has a direct test.
+
+##### 78. `Tests/TunerCoreTests/WAVTests.swift` (Create)
+
+*   **Proposed Changes**: float32 round trip is exact; PCM16 round trip is
+    within one step; unknown chunks are skipped and channel 0 is taken from
+    a stereo file; a non-WAV file is rejected.
+*   **Why**: added in milestone 1. Captures and test audio depend on
+    `WAV.swift`, so it is tested directly.
+
+##### 79. `Tests/TunerCoreTests/SeededRandomTests.swift` (Create)
+
+*   **Proposed Changes**: the same seed gives the same sequence; different
+    seeds differ.
+*   **Why**: added in milestone 1. Failing tests are reproduced from their
+    seed, which only works if this holds.
 
 ### Verification Plan
 

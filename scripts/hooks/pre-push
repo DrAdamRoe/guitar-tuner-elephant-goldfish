@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Runs the full test tier when the push changes the core, the test support,
+# the tests or Package.swift. Git passes one line per ref being pushed:
+#   <local ref> <local sha> <remote ref> <remote sha>
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+zero=0000000000000000000000000000000000000000
+needs_full=no
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # A deleted ref pushes nothing.
+  [ "$local_sha" = "$zero" ] && continue
+  if [ "$remote_sha" = "$zero" ]; then
+    # A new branch: compare with main.
+    range="origin/main...$local_sha"
+  else
+    range="$remote_sha..$local_sha"
+  fi
+  if git diff --name-only "$range" \
+    | grep -qE '^(Sources/TunerCore/|Sources/TunerTestSupport/|Tests/|Package\.swift$)'; then
+    needs_full=yes
+  fi
+done
+
+if [ "$needs_full" = yes ]; then
+  echo "pre-push: core, test or package files changed; running the full tier."
+  scripts/test.sh --full
+fi
