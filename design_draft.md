@@ -1682,8 +1682,9 @@ All tests use swift-testing (`@Test`, `#expect`). Expected values come from
         1.  Runs `scripts/check-core-imports.sh` and `swift test`.
         2.  Runs `xcodebuild build -project App/FreeAsInGuitar.xcodeproj
             -scheme FreeAsInGuitar -destination 'generic/platform=iOS'
-            -quiet`. This only compiles; it needs no signing for a generic
-            iOS device.
+            CODE_SIGNING_ALLOWED=NO -quiet`. This only compiles. Signing is
+            turned off so it doesn't depend on the free account's
+            certificate.
         3.  Writes `mac-check.log`. The log starts with a header giving the
             date, the git commit, `xcodebuild -version` and `swift
             --version`. Then come the test summary and the compiler errors
