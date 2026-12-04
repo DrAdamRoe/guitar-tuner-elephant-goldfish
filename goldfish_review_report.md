@@ -1,5 +1,19 @@
 # Goldfish Annotated Review Report (Stage 9, round 2)
 
+**Status: resolved (2026-12-04).** Every PROPOSE FIX item (T1–T29 and the nits) is applied to `docs/designs/freeasinguitar.md`. The CD-N7 contest stands: `UIActivityViewController` is kept. The review is concluded; the re-audit cap was reached.
+
+The author reviewed five items, with these decisions:
+
+1.  **T13, G3 accuracy:** (a) split the test. Identification uses `Pluck.phoneLike`; accuracy uses `Pluck.clean` at ±0.5 cents. Realistic accuracy is left to G2 on the phone.
+2.  **T2, milestone 3:** (b) a minimal screen instead of the proposed fix. `TunerView` is plain text plus the overlay; the real screen (entries 49–51, 55) stays in milestone 5. The `stream-test` clip and `make-test-audio.sh` move to milestone 3.
+3.  **Texts:** the broken-string button's VoiceOver label is "Manual mode". The no-mic message is "Mic permissions needed". The readout texts are as proposed.
+4.  **Hooks:** (a) `scripts/hooks/`, with `core.hooksPath`.
+5.  **T28, speed check:** 30 s instead of 60 s; still 0 dropped chunks, ±10 % chunk interval, and `-O` in the build log.
+
+The author also renamed "guided mode" to **"manual mode"** throughout the design doc, code names included (`toggleManual`, `.manual(index:)`, `manualFarLimitCents`, `manualButton`, `ManualWrongStringTests`). The review reports keep the old name.
+
+New entries: 75 (`PipelineRunner.swift`) and 76 (`scripts/swift-env.sh`).
+
 **Target:** `docs/designs/freeasinguitar.md`, DetailedRange (lines 1498–2965). Where the Technical Plan must agree, it changes too.
 
 **Findings from:** `implementation_readiness_report.md`, round 2 (S2-M1 to S2-M29 and the grouped nits).
