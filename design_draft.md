@@ -76,7 +76,7 @@ The problem looks simple, but four parts of it are hard:
 3.  **Knowing the detector is right without a reference tuner.** The author
     checks tuning by ear. Ears can't verify accuracy to a few cents, so the
     app's accuracy has to be proven another way: generated test tones of known
-    frequency, and test recordings.
+    frequency, and synthetic test signals.
 4.  **Building an iPhone app from a Linux machine.** The agent's VM has no
     Xcode, SwiftUI, or Apple audio frameworks. Each change the agent can't
     test itself needs a manual round trip through the author's Mac. The design
@@ -124,7 +124,7 @@ The problem looks simple, but four parts of it are hard:
     | E4 | 329.6276 Hz |
 
 *   **G3. Auto mode picks the right string.** In synthetic tests, each of the
-    six strings detuned anywhere within ±190 cents is matched to the right
+    six strings detuned anywhere within ±180 cents is matched to the right
     string. The test signals have a weak fundamental and strong 2nd–4th
     harmonics.
 *   **G4. An octave error never shows up as a believable reading.** In
@@ -132,8 +132,9 @@ The problem looks simple, but four parts of it are hard:
     different string in the needle zone. For example, a low E must never read
     as an in-tune high E.
 *   **G5. Guided mode never shows a wrong string as close to in tune.** For all
-    36 pairs of (expected string, plucked string), the synthetic tests never
-    put a wrong string in the needle zone.
+    30 pairs where the plucked string differs from the expected one, the
+    synthetic tests always show "not this string": never the needle, "tune
+    up" or "tune down".
 *   **G6. Opening the app takes no setup or navigation.** It opens listening in
     auto mode, with no menus, accounts, or settings. During normal tuning the
     author doesn't touch the screen. The only prompt is the system's one-time
@@ -194,11 +195,12 @@ The problem looks simple, but four parts of it are hard:
     *   the settled rule;
     *   the auto-mode match limit.
 
-    They will be retuned against real recordings in milestones 4 and 5.
+    They will be retuned on the iPhone in milestones 4 and 5, using the G2
+    test-tone readings and the debug overlay.
 *   **Q4. Sympathetic ringing in auto mode.** After a pluck, other open strings
     ring along quietly. The match sticks for each note, which should stop the
-    display from jumping. Whether that is enough is checked with real
-    recordings (kind C) in milestone 4.
+    display from jumping. Whether that is enough is checked by real
+    playing on the iPhone with the debug overlay in milestone 4.
 
 ## Critical User Journeys (CUJs)
 
@@ -572,6 +574,41 @@ Tests refer to these by name, never by number.
 
 ### iOS layer
 
+#### AudioSource: microphone or file
+
+The rest of the iOS layer doesn't talk to the microphone directly. It talks to
+an `AudioSource` protocol:
+
+*   `messages: AsyncStream<AudioMessage>`;
+*   `start()`, `stop()`;
+*   `requestPermission() async -> Bool`;
+*   a callback for system events.
+
+There are two implementations:
+
+*   **`AudioInput`**, the microphone, described below. Used in every normal
+    run.
+*   **`FileAudioSource`**, used only by tests.
+    *   It reads one or more WAV files from the app bundle with
+        `AVAudioFile`.
+    *   It cuts them into 1024-sample chunks and sends them into the same
+        `AsyncStream`, either as fast as possible or at real-time pace.
+    *   It grants permission at once.
+
+    The app picks it only in debug builds, and only when launched with the
+    argument `-audioSource file:<name>[,<name>…]`.
+
+Everything after the source is the same code in tests and in real use:
+
+*   the stream;
+*   `AnalysisActor`, `Detector` and the throttling;
+*   `TunerModel`, `reduce` and effects;
+*   `TunerView`.
+
+The only parts the Mac tests don't cover are the microphone hardware and the
+AVAudioSession handling inside `AudioInput`. The device checklist covers
+those.
+
 #### AudioInput
 
 AudioInput owns the `AVAudioEngine` and the audio session.
@@ -688,15 +725,14 @@ SF Symbols has no broken-string symbol.
 *   **Capture button:**
     1.  Writes the last 5 s as a mono float32 WAV at the device's sample
         rate.
-    2.  Writes a JSON sidecar file. It records the schema version, the mode,
-        the locked or expected string, the device model, the iOS version, the
-        sample rate, the route, the session category and mode, and the app
-        commit.
+    2.  Writes a small JSON note: the mode, the locked or expected string,
+        the device model, the iOS version, the sample rate, the route, and the
+        build tag.
     3.  Opens the share sheet, so the files can go to the Mac by AirDrop.
 
-    The plucked string and the condition label (in tune, sharp, flat, badly
-    detuned, wrong string) are filled into the sidecar afterwards, on the Mac
-    or the VM.
+    Captures are for ad-hoc debugging: the author sends one to the VM and
+    the agent replays it with `tuner-trace`. For now they aren't test inputs.
+    Recordings with a known correct answer are a future improvement.
 
 ### Developer tooling (Linux)
 
@@ -708,58 +744,80 @@ SF Symbols has no broken-string symbol.
         fundamental, slightly sharp overtones, decay, attack glide, quietly
         ringing other strings, and seeded noise;
     *   a seeded random number generator.
-*   **`tuner-synth`** writes test-tone and synthetic WAVs. It also writes the
-    tones the Mac plays for goal G2.
+*   **Scenarios**, also in `TunerTestSupport`: named, scripted sequences of
+    synthetic plucks, each with the display states it should produce. For
+    example: "auto: low E in tune, then A 20 cents sharp", or "guided: slack
+    G rising into tune". The same scenarios drive the Linux tests and the Mac
+    end-to-end tests.
+*   **`tuner-synth`** writes test-tone and synthetic WAVs.
+    *   It writes the tones the Mac plays for goal G2.
+    *   It writes the scenario WAVs, plus a JSON file of expected states, into
+        the app's test-audio folder for the Mac tests.
 *   **`tuner-trace`** prints one line per analysis frame for a WAV file, with
-    the same fields as the debug overlay. This lets a phone recording be
-    replayed and debugged on Linux.
-*   **`scripts/oracle.sh`** runs `aubiopitch` with pinned flags. It writes
-    the reference files to `Fixtures/oracle/`, each with a header giving the
-    aubio version and flags. Tests only read these files and never run
-    aubio.
-*   **`scripts/test.sh`** runs `swift build` and `swift test` with the Swift
-    6.4.2 toolchain installed at `~/.local/share/swift-6.4.2`, or with `swift`
-    on the Mac.
-*   **A pre-commit hook** runs `scripts/test.sh` and blocks every `import`
-    in `Sources/TunerCore`, except `import Darwin` and `import Glibc` in
-    `Math.swift`.
+    the same fields as the debug overlay. This lets a debug capture from the
+    phone be replayed on Linux.
+*   **`scripts/test.sh`** runs the tests with the Swift 6.4.2 toolchain
+    installed at `~/.local/share/swift-6.4.2`, or with `swift` on the Mac.
+    It has two tiers; see the test strategy below.
+*   **A pre-commit hook** blocks every `import` in `Sources/TunerCore`,
+    except `import Darwin` and `import Glibc` in `Math.swift`. It runs the
+    fast tier on every commit, and the full tier when detector code changes.
 
 ### Test strategy
 
-Test files come in three kinds, by where their correct answer comes from:
+There are no recordings with a known correct answer for now; see Future
+Improvements. Correctness rests on synthetic signals, whose frequency is known
+exactly, and on the G2 test tones played to the phone.
 
-| Kind | Source | Correct answer | Pass rule |
-|---|---|---|---|
-| A | Synthetic, generated in tests | Exact frequency and string | within ±0.5 cents, right string |
-| B | Generated tones recorded on the iPhone | Frequency the tone was generated at | within ±1 cent, right string |
-| C | Real plucks recorded on the iPhone | String and category label in the sidecar | right string (auto) and right `Display` case |
+Tests run in four places.
 
-The suites that back the goals:
+| Where | Tier | Build | What | When |
+|---|---|---|---|---|
+| Linux | Fast | Debug | Arithmetic, YIN steps on clean tones, detector streaming behaviour, `classify`, `matchString`, `reduce`, system-event mapping, expiry | Every commit (pre-commit hook) |
+| Linux | Full | Release | Fast tier, plus the goal suites (G3, G4, G5, lock), the scenarios, and the performance test | When detector files change (hook), at the end of each milestone, and with `scripts/test.sh --full` |
+| Mac | Package | Debug | `swift test` on macOS: the fast tier through the Darwin math path | `scripts/mac-check.sh` |
+| Mac | iOS Simulator | Debug | Integration tests: each scenario WAV is played through `FileAudioSource` → stream → `AnalysisActor` → `TunerModel`, checking the sequence of states | `scripts/mac-check.sh` |
+| Mac | iOS Simulator | Debug | UI tests: the app is launched with the file source, then taps, swipes and readout labels are checked for each CUJ | `scripts/mac-check.sh --ui`, from milestone 5 and before each tagged install |
 
-*   **String identification (G3):** each string detuned from −190 to +190
+The full tier is tagged in swift-testing (`.slow`, `.performance`).
+`scripts/test.sh` excludes those tags by default; `--full` runs everything in a
+release build. The hook runs the full tier when a commit touches any of:
+
+*   `YIN.swift`, `Detector.swift`, `StringMatch.swift`, `Math.swift` or
+    `Constants.swift`;
+*   `TunerTestSupport`.
+
+The suites that back the goals (full tier):
+
+*   **String identification (G3):** each string detuned from −180 to +180
     cents in 10-cent steps, with a weak fundamental and strong harmonics,
     is matched to the right string.
 *   **Octave errors (G4):** each string with its fundamental 20 dB down or
     missing never reads as a different string in the needle zone.
 *   **Steady lock:** a low E with high E and B ringing quietly in the
     background keeps the low E lock for the whole note.
-*   **Guided wrong string (G5):** all 36 (expected, plucked) pairs; a wrong
-    string never reaches `.needle`.
-*   **Tests that need no correct answer:**
-    *   Resample a recording by an exact ratio: the reading shifts by exactly
-        that many cents.
-    *   The result is the same at 44.1 and 48 kHz.
-    *   The result is the same with random chunk sizes, using a seeded
-        generator and printing the seed if a test fails.
-    *   The result is the same at any loudness.
-*   **Pure functions:** `reduce` (both modes, the locking rule, the toggle,
-    the guided-pass end on high E, no wrap on low E, pausing), `classify`, `matchString`, the SystemEvent mapping, and
-    `daysRemaining` have table-driven tests.
+*   **Guided wrong string (G5):** all 30 wrong (expected, plucked) pairs give
+    "not this string".
+*   **Scenarios:** each scripted scenario produces its expected sequence of
+    states through `Detector` → `reduce` on Linux. The Mac integration and UI
+    tests check the same sequences through the real app code.
+
+Fast-tier tests that need no correct answer:
+
+*   Resample a signal by an exact ratio: the reading shifts by exactly that
+    many cents.
+*   The result is the same at 44.1 and 48 kHz.
+*   The result is the same with random chunk sizes, using a seeded generator
+    and printing the seed if a test fails.
+*   The result is the same at any loudness.
+
+Pure functions in the fast tier: `reduce` (both modes, the locking rule, the
+toggle, the guided-pass end on high E, no wrap on low E, pausing), `classify`,
+`matchString`, the SystemEvent mapping, and `daysRemaining` have table-driven
+tests.
 
 The identification, octave-error, and wrong-string suites are written before
-the detector. The aubio reference files are compared per recording, using the
-settled median. The two must agree on the octave and on the matched string,
-and their medians must be within ±2 cents.
+the detector.
 
 ## Alternatives Considered
 
@@ -832,8 +890,9 @@ and their medians must be within ±2 cents.
     Linux, macOS and iOS.
 *   **Cons**: GPL-3.0.
 *   **Reason for Rejection**: Rejected by author: the app may go on the App
-    Store under MIT. aubio is kept only as a dev-time test oracle, through its
-    command-line tool. Its source code is not read.
+    Store under MIT. Using its command-line tool as a test oracle on
+    recordings is deferred, together with recordings (Future Improvements).
+    Its source code is not read.
 
 #### Alternative H: AudioKit pitch tap
 
@@ -876,8 +935,8 @@ and their medians must be within ±2 cents.
 *   **Pros**: similar accuracy to YIN, with a different normalisation.
 *   **Cons**: no advantage for this design. Its peak-picking rule doesn't map
     as directly onto the "shortest clear period" check.
-*   **Reason for Rejection**: Rejected in review in favour of YIN, which also
-    matches the aubio oracle's algorithm for comparison.
+*   **Reason for Rejection**: Rejected in review in favour of YIN, whose
+    first-dip rule is the "shortest clear period" check.
 
 #### Alternative M: Apple SoundAnalysis or AVAudioUnitTimePitch
 
@@ -916,15 +975,31 @@ and their medians must be within ±2 cents.
     `ExpirationDate` from `embedded.mobileprovision`, which hides the
     countdown if parsing fails. The concepts brief proposed the timestamp.
 
-#### Alternative Q: A Mac-run test target for the audio layer
+#### Alternative Q: A Mac test target that drives the real audio session
 
-*   **Pros**: automated tests for permission, interruptions, and the WAV
-    path.
+*   **Pros**: automated tests for permission, interruptions and route changes.
 *   **Cons**: AVAudioSession doesn't exist on macOS, and the Simulator can't
     produce real interruptions or route changes.
 *   **Reason for Rejection**: Rejected in review (concepts brief, round 2).
-    Replaced by pure event mapping in the core plus a manual checklist on
-    the phone.
+    During drafting the author chose file-driven integration and UI tests in
+    the Simulator instead. They cover everything after the audio source.
+    Session handling is checked by hand on the phone.
+
+#### Alternative W: Simulator integration tests without UI tests
+
+*   **Pros**: fast and repeatable. Covers the actor, the stream, `TunerModel`
+    and Swift 6 concurrency.
+*   **Cons**: the screen, gestures and the broken-string button go untested
+    until the phone.
+*   **Reason for Rejection**: Rejected by author in favour of integration plus
+    UI tests.
+
+#### Alternative X: macOS package test with AVFAudio only
+
+*   **Pros**: cheap; no Xcode test targets.
+*   **Cons**: it skips the app-layer code (`AnalysisActor`, `TunerModel`,
+    views), where untested code is most likely to fail.
+*   **Reason for Rejection**: Rejected by author.
 
 ### Verification and distribution
 
@@ -943,6 +1018,17 @@ and their medians must be within ±2 cents.
     temperament per string pair. A correct app would appear wrong.
 *   **Reason for Rejection**: Rejected in review. Only octave and unison
     checks are used.
+
+#### Alternative T2: Recordings with a known correct answer, and an aubio oracle
+
+*   **Pros**:
+    *   Tests on real phone audio: generated tones recorded on the phone
+        (known frequency), and labelled real plucks.
+    *   aubio's `aubiopitch` as an independent cross-check.
+*   **Cons**: recording, labelling and keeping files in the repository add
+    work before the app is even usable.
+*   **Reason for Rejection**: Deferred by author. Kept as a future
+    improvement.
 
 #### Alternative T: Running aubio inside `swift test`
 
@@ -1007,8 +1093,8 @@ and their medians must be within ±2 cents.
     findings.
 *   A. de Cheveigné and H. Kawahara, "YIN, a fundamental frequency estimator
     for speech and music", J. Acoust. Soc. Am. 111(4), 2002.
-*   aubio 0.4.9 `aubiopitch` (Debian package `aubio-tools`), used only as a
-    test oracle.
+*   aubio 0.4.9 `aubiopitch` (Debian package `aubio-tools`), considered as a
+    test oracle and deferred.
 
 ### Future Improvements
 
@@ -1018,6 +1104,15 @@ and their medians must be within ±2 cents.
     App Review, and moving from the `.dev` bundle ID.
 *   **Auto-advance in guided mode:** revisit if swiping gets annoying.
 *   **`AVAudioSinkNode`:** if `installTap` chunks turn out too slow (Q1).
+*   **Recordings with a known correct answer:**
+    *   generated tones recorded on the phone, checked against their known
+        frequency;
+    *   labelled real plucks, checked for string and display state;
+    *   an `aubiopitch` cross-check on both, through committed reference
+        files.
+
+    The concepts brief and the draft's earlier versions described this
+    (Alternative T2).
 *   **Other tunings:** the tuning is already a data list, so drop D or open
     tunings would mostly mean adding a picker.
 
@@ -1034,10 +1129,10 @@ contains code in this document. Signatures and pseudocode only.
 | # | Milestone | Done when |
 |---|---|---|
 | 1 | Toolchain and skeleton | `scripts/test.sh` passes on Linux with Swift 6.4.2; pre-commit hook installed |
-| 2 | Core on synthetic signals | Suites G3, G4, G5 and lock pass on kind-A signals; all pure-function tests pass |
-| 3 | First iPhone build | App shows raw Hz/cents with overlay and capture; chunk interval measured; kind-B and kind-C recordings captured |
-| 4 | Core on real recordings | Kind-B and kind-C tests and aubio comparison pass; detector constants retuned |
-| 5 | Interaction | Both modes, all display states, expiry countdown, VoiceOver; display constants retuned |
+| 2 | Core on synthetic signals | Fast and full tiers pass on Linux: suites G3, G4, G5, lock, scenarios, pure functions |
+| 3 | First iPhone build | `mac-check.sh` passes, including Simulator integration tests; app shows raw Hz/cents with overlay and capture on the phone; chunk interval measured |
+| 4 | Detector on the phone | G2 test tones read on the phone with the overlay; detector constants retuned; full tier still passes |
+| 5 | Interaction | Both modes, all display states, expiry countdown, VoiceOver; `mac-check.sh --ui` passes; display constants retuned |
 | 6 | Acceptance | G2 on the iPhone, then G1 over 7 days |
 
 Milestone 1 already has a head start: Swift 6.4.2 is installed at
@@ -1053,7 +1148,7 @@ when the one before it passes.
  ───────────────────────────      ──────────────────────────────      ─────────────────────────
  write code                       git pull                            tag-device-build.sh
  scripts/test.sh                  scripts/mac-check.sh                Xcode → Run on iPhone
- pre-commit hook                    · swift test (Darwin path)        device checklist (file 54)
+ pre-commit hook                    · swift test (Darwin path)        device checklist        
  git push                           · xcodebuild for iOS              play / capture / read overlay
                                   Xcode Previews: all states
                                   optional: run on Mac or Simulator
@@ -1064,21 +1159,26 @@ when the one before it passes.
 
 **Stage 1, Linux (agent):**
 
-*   Writes code and runs `scripts/test.sh`. The pre-commit hook blocks the
-    commit if a test fails.
+*   Writes code and runs `scripts/test.sh`, or `--full` for detector work. The
+    pre-commit hook blocks the commit if a test fails.
+*   Regenerates the scenario WAVs with `tuner-synth` when scenarios change.
 *   Pushes to the working branch.
-*   Can't compile the iOS layer (files 42–53), so it says in each push
-    message which iOS files changed and need a Mac compile.
+*   Can't compile the iOS layer or its tests (`App/`), so it says in each
+    push message which of those files changed and need a Mac check.
 
 **Stage 2, Mac (author):**
 
-1.  `git pull`, then run `scripts/mac-check.sh` (file 40). It runs:
+1.  `git pull`, then run `scripts/mac-check.sh` (`scripts/`). It runs:
     *   `swift test`. This is the same suite as Linux, but through the
         `Darwin` branch of `Math.swift`. It is the first time that branch is
         exercised.
     *   `xcodebuild build -project App/FreeAsInGuitar.xcodeproj -scheme
         FreeAsInGuitar -destination 'generic/platform=iOS'`. This is the
         first time the iOS layer is compiled.
+    *   `xcodebuild test` on an iPhone Simulator: the integration tests play
+        each scenario WAV through the real app pipeline.
+    *   With `--ui`, also the UI tests, which run the CUJs on screen with the
+        file source.
 
     It writes both results to `mac-check.log` at the repository root. The
     file is committed and pushed, so the agent can read it with `git pull`.
@@ -1103,11 +1203,11 @@ repeats. Nothing goes to the phone until `mac-check.sh` passes.
 
 1.  Run `scripts/tag-device-build.sh`, then Xcode → Run, with the iPhone
     as the destination.
-2.  Go through the device checklist (file 54). Use the debug overlay to
-    read values on screen, and the Capture button to save recordings.
-3.  Send recordings back with AirDrop to the Mac, then commit them under
-    `Fixtures/` and push.
-4.  Send observations back as notes in the chat.
+2.  Go through the device checklist (`docs/device-checklist.md`). Use the
+    debug overlay to read values on screen.
+3.  Send observations back as notes in the chat. If something looks wrong,
+    use the Capture button and AirDrop the file to the Mac, then push it.
+    The agent replays it with `tuner-trace`.
 
 No network is needed on the phone at any point. The app makes no network
 connections. AirDrop and a USB cable both work offline.
@@ -1132,11 +1232,12 @@ connections. AirDrop and a USB cable both work offline.
         *   `tuner-trace` and `tuner-synth`, depending on `TunerCore` and
             `TunerTestSupport`;
         *   test target `TunerCoreTests`, depending on `TunerCore` and
-            `TunerTestSupport`, with `Fixtures/` passed as a resource-free
-            path. Tests find it relative to `#filePath`.
+            `TunerTestSupport`.
+    *   `TunerTestSupport` is also a library product, so the Xcode
+        integration-test target can use the scenarios.
     *   No external package dependencies.
 *   **Why**: the core has to build the same way on Linux and in Xcode. The
-    iOS app links only `TunerCore`, so test and tool code never ship.
+    app target links only `TunerCore`, so test and tool code never ship.
 
 ##### 2. `.swift-version` (Create)
 
@@ -1147,7 +1248,7 @@ connections. AirDrop and a USB cable both work offline.
 ##### 3. `.gitignore` (Create)
 
 *   **Proposed Changes**: `.build/`, `.swiftpm/`, `*.xcuserstate`,
-    `xcuserdata/`, `DerivedData/`, `.DS_Store`, `Fixtures/**/*.tmp`.
+    `xcuserdata/`, `DerivedData/`, `.DS_Store`, `captures/`.
 *   **Why**: keeps build output and per-user Xcode state out of git.
 
 ##### 4. `LICENSE` (Create)
@@ -1170,9 +1271,10 @@ connections. AirDrop and a USB cable both work offline.
     *   what the app does, covering both modes;
     *   the repository layout;
     *   how to run the tests on Linux and on the Mac;
-    *   how to create the Xcode project (summary of file 41);
+    *   how to create the Xcode project (summary of the
+        `App/FreeAsInGuitar.xcodeproj` entry below);
     *   how to install on the iPhone with free signing;
-    *   the fixture workflow;
+    *   the test tiers and the Mac checks;
     *   a link to the design doc.
 *   **Why**: the only entry point for a new session or a reader on GitHub.
 
@@ -1413,8 +1515,8 @@ Rule for every file in this target: no `import` statements, except in
         reads RIFF/WAVE with PCM16, float32 and WAVE_FORMAT_EXTENSIBLE, and
         takes channel 0 if there are several. Unknown chunks are skipped.
     *   `writeWAV(url, samples, sampleRate)`, writing mono float32.
-*   **Why**: fixtures and generated tones are WAV files, and AVAudioFile
-    doesn't exist on Linux.
+*   **Why**: generated tones, scenario audio and debug captures are WAV
+    files, and AVAudioFile doesn't exist on Linux.
 
 ##### 21. `Sources/TunerTestSupport/SignalGenerator.swift` (Create)
 
@@ -1434,7 +1536,8 @@ Rule for every file in this target: no `import` statements, except in
     3, B = 5e-5, 2 s decay, and +5 cents over 0.3 s of glide.
 
     `func sine(f0, sampleRate, duration) -> [Float]`.
-*   **Why**: the kind-A signals behind suites G3, G4, G5 and the lock suite.
+*   **Why**: the synthetic signals behind suites G3, G4, G5, the lock suite
+    and the scenarios.
 
 ##### 22. `Sources/TunerTestSupport/SeededRandom.swift` (Create)
 
@@ -1443,30 +1546,34 @@ Rule for every file in this target: no `import` statements, except in
 *   **Why**: random chunk sizes and noise that repeat exactly. A failing
     test prints its seed.
 
-##### 23. `Sources/TunerTestSupport/Fixtures.swift` (Create)
+##### 23. `Sources/TunerTestSupport/Scenarios.swift` (Create)
 
-*   **Proposed Changes**: imports Foundation.
-    *   `struct Sidecar: Codable`. Schema version 1, with fields:
-        *   `kind` (A, B or C);
-        *   `mode`;
-        *   `expectedString?`;
-        *   `pluckedString?`;
-        *   `trueHz?`;
-        *   `condition`: in tune, sharp, flat, badly detuned, wrong string,
-            or silence;
-        *   `device`, `iosVersion`;
-        *   `sampleRate`, `route`;
-        *   `sessionCategory`, `sessionMode`;
-        *   `appBuild`;
-        *   `notes`.
-    *   `func loadFixtures(kind:) -> [(wav: URL, sidecar: Sidecar)]`. It
-        finds `Fixtures/` from `#filePath` and returns an empty list if the
-        folder has no files.
-    *   `struct OracleResult`, read from `Fixtures/oracle/<name>.aubio.txt`.
-        It holds the header (aubio version and flags) and the frames (time
-        and Hz), with zero-Hz frames dropped.
-*   **Why**: one loader for every fixture test. Empty folders make fixture
-    tests skip in milestone 2 instead of failing.
+*   **Proposed Changes**: `struct Scenario: Codable`, with:
+    *   `name`;
+    *   `mode`: auto, or guided starting on a given string;
+    *   `steps`: a list of `Pluck`s, pauses, and UI events (`toggleGuided`,
+        `swipeNext`, `tap(i)`);
+    *   `expected`: the sequence of `Display` cases (with string and cents
+        range) that must appear, in order, while it plays. Repeats are
+        collapsed.
+
+    `static let all: [Scenario]` defines at least these:
+    1.  auto: low E in tune;
+    2.  auto: low E 30 cents flat, then gliding into tune;
+    3.  auto: low E, then A 20 cents sharp (the lock moves);
+    4.  auto: G 400 cents flat reads "D, tune down" (the CUJ 3 trap);
+    5.  auto: a pitch in an unclear band;
+    6.  guided: toggle, tap G, slack G rising from "not this string" to
+        "tune up" to the needle;
+    7.  guided: high E plucked while low E is expected gives "not this
+        string";
+    8.  guided: swipe to high E, then swipe left returns to auto;
+    9.  silence gives "play a string".
+
+    `func render(_ scenario: Scenario, sampleRate:) -> (audio: [Float],
+    events: [(sampleOffset, Event)])`.
+*   **Why**: one definition of each end-to-end case, checked on Linux
+    (`ScenarioTests`) and on the Mac (integration and UI tests).
 
 ##### 24. `Sources/tuner-synth/main.swift` (Create)
 
@@ -1477,8 +1584,13 @@ Rule for every file in this target: no `import` statements, except in
         at 48 kHz.
     *   `tuner-synth pluck --f0 <hz> [--fund-db <db>] [--out <file>]` writes a
         single custom signal.
+    *   `tuner-synth scenarios <outdir>` writes one 16-bit mono 48 kHz WAV per
+        scenario, plus `scenarios.json` (steps, event times, expected
+        states). Total under 3 MB. The agent runs it into
+        `App/FreeAsInGuitarTestAudio/` and commits the output.
 *   **Why**: G2's playback tones, made on the VM and played with `afplay` on
-    the Mac. Also used to debug detector behaviour.
+    the Mac. The audio for the Mac integration and UI tests. Also used to
+    debug detector behaviour.
 
 ##### 25. `Sources/tuner-trace/main.swift` (Create)
 
@@ -1487,13 +1599,14 @@ Rule for every file in this target: no `import` statements, except in
     time, Hz, cents, nearest string, confidence, phase, pluckID, lag,
     octave-check flag, and RMS. At the end it runs `reduce` in auto mode and
     prints the final `Display`.
-*   **Why**: replays phone recordings on Linux. The fields match the debug
-    overlay.
+*   **Why**: replays debug captures from the phone on Linux. The fields match
+    the debug overlay.
 
 #### Tests (`Tests/TunerCoreTests/`)
 
 All tests use swift-testing (`@Test`, `#expect`). Expected values come from
-`TunerConstants` and `Tuning.standard`, never from literal numbers.
+`TunerConstants` and `Tuning.standard`, never from literal numbers. Tests in
+the full tier carry the `.slow` or `.performance` tag (see `Tags.swift`).
 
 ##### 26. `MathTests.swift` (Create)
 
@@ -1546,7 +1659,7 @@ All tests use swift-testing (`@Test`, `#expect`). Expected values come from
     *   Resampling a `phoneLike` signal by the ratio for +2.00 cents raises
         the reading by 2.00 ± 0.05 cents.
     *   A release build processes 10 s of 48 kHz audio in under 1 s. This
-        test is tagged `.performance` and run with `-c release`.
+        test is tagged `.performance` and runs in the full tier.
 *   **Why**: the tests that need no correct answer, plus the timing check.
 
 ##### 31. `IdentificationTests.swift` (Create)
@@ -1555,7 +1668,7 @@ All tests use swift-testing (`@Test`, `#expect`). Expected values come from
     −(limit−10) to +(limit−10) in 10-cent steps, using `Pluck.phoneLike`.
     `matchString` on the settled reading returns that string, and the cents
     are within 0.5 of the offset.
-*   **Why**: G3.
+*   **Why**: G3. Tagged `.slow`.
 
 ##### 32. `OctaveErrorTests.swift` (Create)
 
@@ -1563,15 +1676,15 @@ All tests use swift-testing (`@Test`, `#expect`). Expected values come from
     −20 dB and with it missing, the settled reading is either the right
     string or `.unclear`/`.noSignal`. It is never `.needle` on another
     string. The specific pairs E2→E4, E2→B3 and A2→E4 are named tests.
-*   **Why**: G4, the main risk in auto mode.
+*   **Why**: G4, the main risk in auto mode. Tagged `.slow`.
 
 ##### 33. `GuidedWrongStringTests.swift` (Create)
 
-*   **Proposed Changes**: suite G5. For all 36 (expected, plucked) pairs with
+*   **Proposed Changes**: suite G5. For all 30 (expected, plucked) pairs with
     expected ≠ plucked, running guided mode through `reduce` never gives
     `.needle`, `.tuneUp` or `.tuneDown`. It always gives `.notThisString`
     (or `.noSignal`).
-*   **Why**: G5.
+*   **Why**: G5. Tagged `.slow`.
 
 ##### 34. `LockTests.swift` (Create)
 
@@ -1582,8 +1695,8 @@ All tests use swift-testing (`@Test`, `#expect`). Expected values come from
     *   Silence releases it.
     *   A lock stays put while the pitch glides 40 cents, as a peg is
         turned.
-*   **Why**: Q4 on synthetic signals. Real-recording coverage comes in
-    milestone 4.
+*   **Why**: Q4 on synthetic signals. Tagged `.slow`. Real playing is checked
+    on the phone in milestone 4.
 
 ##### 35. `ClassifyAndMatchTests.swift` (Create)
 
@@ -1619,79 +1732,76 @@ All tests use swift-testing (`@Test`, `#expect`). Expected values come from
     *   `daysRemaining` at 0, 1, 6.9, and in the past.
 *   **Why**: the logic of the iOS adapter, tested on Linux.
 
-##### 38. `FixtureTests.swift` (Create)
+##### 38. `ScenarioTests.swift` (Create)
 
-*   **Proposed Changes**:
-    *   Kind B: right string, settled median within ±1 cent of `trueHz`.
-    *   Kind C:
-        *   in auto mode, the right string and `Display` case;
-        *   recordings labelled "wrong string" give `.notThisString` in
-            guided mode.
-    *   For every fixture with an oracle file: the same octave and the same
-        matched string as aubio, and settled medians within ±2 cents.
+*   **Proposed Changes**: for each `Scenario.all`, render it at 48 kHz,
+    feed the audio in 1024-sample chunks through `Detector`, and send the
+    scripted UI events to `reduce` at their sample offsets. Check that the
+    collapsed sequence of `Display` values matches `expected`. Tagged
+    `.slow`.
 
-    Each test is skipped, with a printed reason, when there are no fixtures.
-*   **Why**: milestone 4. Real recordings, with correct answers from their
-    sidecars.
+    Also checks that `App/FreeAsInGuitarTestAudio/scenarios.json` matches
+    `Scenario.all`. The committed WAVs can't then drift from the definitions.
+*   **Why**: the Linux half of the end-to-end tests. If a scenario fails
+    here, the Mac tests would fail too.
 
-#### Fixtures and scripts
+##### 39. `Tags.swift` (Create)
 
-##### 39. `Fixtures/README.md` (Create)
+*   **Proposed Changes**: declares the swift-testing tags `.slow` and
+    `.performance`.
+*   **Why**: lets `scripts/test.sh` run the fast tier by default
+    (`--skip-tag`-style filtering) and everything with `--full`.
 
-*   **Proposed Changes**: documents:
-    *   the naming rule (`<string>_<mode>_<condition>_<nn>.wav`, for example
-        `G3_guided_flat_01.wav`);
-    *   the sidecar schema, version 1;
-    *   the three kinds;
-    *   the 50 MB total size limit;
-    *   the steps from phone to VM (AirDrop to the Mac, commit, push, pull);
-    *   how to run `scripts/oracle.sh`.
-
-    The folders `Fixtures/B/`, `Fixtures/C/` and `Fixtures/oracle/` each
-    get a `.gitkeep`.
-*   **Why**: anyone adding recordings follows the same rules.
+#### Scripts
 
 ##### 40. `scripts/` (Create)
 
 *   **Proposed Changes**:
-    *   `test.sh`:
+    *   `test.sh [--full]`:
         *   uses `~/.local/share/swift-6.4.2/usr/bin/swift` on Linux if it
             exists, otherwise `swift` on `PATH`;
-        *   runs `swift build` and `swift test`, then `swift test -c release
-            --filter performance`;
+        *   by default, `swift build` and `swift test` in debug, skipping
+            tests tagged `.slow` and `.performance` (the fast tier);
+        *   with `--full`, `swift test -c release` with every test;
         *   exits non-zero on any failure.
     *   `check-core-imports.sh`: fails if any file in `Sources/TunerCore`
         has an `import`, except `import Darwin` and `import Glibc` in
         `Math.swift`.
-    *   `pre-commit`: runs `check-core-imports.sh`, then `test.sh`.
+    *   `pre-commit`:
+        *   runs `check-core-imports.sh`;
+        *   runs `test.sh --full` if the staged files include
+            `Sources/TunerCore/{YIN,Detector,StringMatch,Math,Constants}.swift`
+            or anything in `Sources/TunerTestSupport/`;
+        *   otherwise runs `test.sh`.
     *   `install-hooks.sh`: links `pre-commit` into `.git/hooks/`. Run once
         on each machine.
-    *   `oracle.sh`:
-        *   For each WAV in `Fixtures/B` and `Fixtures/C`, runs
-            `aubiopitch -i <wav> -p yin -u hz -r 0 -B 2048 -H 256 -l 0.15
-            -s -50`.
-        *   Writes `Fixtures/oracle/<name>.aubio.txt` with a header giving
-            the aubio version and these flags.
-        *   Stops if `aubiopitch` isn't installed.
+    *   `make-test-audio.sh`: runs `tuner-synth scenarios
+        App/FreeAsInGuitarTestAudio/`. The agent runs it on Linux whenever
+        `Scenarios.swift` changes, and commits the output.
     *   `tag-device-build.sh`:
         *   Writes today's tag name (`device-YYYYMMDD`) into
             `App/FreeAsInGuitar/BuildInfo.swift`.
         *   Commits it, then creates the git tag.
         *   The author runs it on the Mac before each install.
-    *   `mac-check.sh`, for the Mac only:
-        1.  Runs `scripts/check-core-imports.sh` and `swift test`.
+    *   `mac-check.sh [--ui]`, for the Mac only:
+        1.  Runs `scripts/check-core-imports.sh` and `scripts/test.sh` (the
+            fast tier, through the Darwin math path).
         2.  Runs `xcodebuild build -project App/FreeAsInGuitar.xcodeproj
             -scheme FreeAsInGuitar -destination 'generic/platform=iOS'
             CODE_SIGNING_ALLOWED=NO -quiet`. This only compiles. Signing is
             turned off so it doesn't depend on the free account's
             certificate.
-        3.  Writes `mac-check.log`. The log starts with a header giving the
-            date, the git commit, `xcodebuild -version` and `swift
-            --version`. Then come the test summary and the compiler errors
-            and warnings (filtered with `grep -E "error:|warning:"`), with the
-            full `xcodebuild` output at the end.
-        4.  Exits non-zero if either step failed.
-        5.  Prints a reminder to commit and push the log.
+        3.  Picks the newest available iPhone Simulator with `xcrun simctl
+            list devices available` and runs `xcodebuild test` on it, with
+            `-only-testing:FreeAsInGuitarTests` (the integration tests).
+            With `--ui`, it also runs `-only-testing:FreeAsInGuitarUITests`.
+        4.  Writes `mac-check.log`. The log starts with a header giving the
+            date, the git commit, `xcodebuild -version`, `swift --version`
+            and the Simulator used. Then come the test summary and the errors
+            and warnings (filtered with `grep -E "error:|warning:|failed"`),
+            with the full output at the end.
+        5.  Exits non-zero if any step failed.
+        6.  Prints a reminder to commit and push the log.
 *   **Why**: the same commands on both machines, and the commit-time check
     from G7. `mac-check.sh` is how Mac compile results get back to the
     agent, which can't compile the iOS layer.
@@ -1708,7 +1818,10 @@ group, so new files need no project-file edits.
     1.  File → New → Project → iOS App, with:
         *   name `FreeAsInGuitar`;
         *   interface SwiftUI, language Swift;
-        *   no Core Data and no test target;
+        *   no Core Data;
+        *   "Include Tests" checked, which creates a unit test target
+            `FreeAsInGuitarTests` hosted in the app and a UI test target
+            `FreeAsInGuitarUITests`, both using Swift Testing / XCTest;
         *   saved in `App/`.
     2.  Set the deployment target to iOS 17.0.
     3.  Set the bundle identifier to
@@ -1719,17 +1832,28 @@ group, so new files need no project-file edits.
         tuner listens to your guitar through the microphone. Audio never
         leaves your phone."
     6.  Add the local package: File → Add Package Dependencies → Add
-        Local… → the repository root. Link the `TunerCore` product only.
+        Local… → the repository root.
+        *   Link `TunerCore` to the app target.
+        *   Link `TunerCore` and `TunerTestSupport` to `FreeAsInGuitarTests`.
+        *   Link nothing to `FreeAsInGuitarUITests`.
+    6a. Add the folder `App/FreeAsInGuitarTestAudio/` to the app target as a
+        folder reference ("Create folder references"). Its WAVs then ship in
+        the app bundle, where the file source and the UI tests find them.
+        This is under 3 MB, and only debug builds read it.
     7.  Keep Xcode's default Swift 6 language mode and default main-actor
         isolation.
-    8.  Delete the generated `ContentView.swift`.
+    8.  Delete the generated `ContentView.swift` and the placeholder test
+        files. The agent writes their replacements.
 *   **Why**: Xcode project files can't be edited safely from Linux. Doing it
     once by hand, with these exact settings, avoids that.
 
 ##### 42. `App/FreeAsInGuitar/FreeAsInGuitarApp.swift` (Create)
 
 *   **Proposed Changes**: the `@main` app.
-    *   Creates the `AudioInput`, the `AnalysisActor` and the `TunerModel`.
+    *   Creates the `AudioSource`: `AudioInput` normally, or, in debug builds
+        launched with `-audioSource file:…`, a `FileAudioSource` at
+        real-time pace with the named WAVs.
+    *   Creates the `AnalysisActor` and the `TunerModel`.
     *   Shows `TunerView`.
     *   Watches `scenePhase` and sends `backgrounded` or `foregrounded`.
     *   Sends `.appLaunched` once.
@@ -1741,9 +1865,9 @@ group, so new files need no project-file edits.
     *   `state: TunerState`.
     *   `send(_ event: Event)`, which runs `reduce`, stores the state and
         carries out the effects:
-        *   `startAudio` and `stopAudio` → `AudioInput`;
+        *   `startAudio` and `stopAudio` → the `AudioSource`;
         *   `resetDetector` → `await analysis.reset()`;
-        *   `requestPermission` → `AudioInput.requestPermission`, whose
+        *   `requestPermission` → `AudioSource.requestPermission`, whose
             result is sent as an event;
         *   `openSettings` → `UIApplication.openSettingsURLString`.
     *   Sets `UIApplication.shared.isIdleTimerDisabled` to match
@@ -1778,7 +1902,34 @@ group, so new files need no project-file edits.
         actor through a callback.
 *   **Why**: the only file that talks to AVFoundation's session and engine.
 
-##### 45. `App/FreeAsInGuitar/AnalysisActor.swift` (Create)
+##### 45. `App/FreeAsInGuitar/AudioSource.swift` (Create)
+
+*   **Proposed Changes**:
+    *   `protocol AudioSource: Sendable`, with `messages`, `start()`,
+        `stop()`, `requestPermission() async -> Bool`, and
+        `onSystemEvent: (@MainActor (Event) -> Void)?`.
+    *   `AudioInput` conforms to it.
+    *   `func makeAudioSource(arguments: [String]) -> AudioSource` returns a
+        `FileAudioSource` only under `#if DEBUG` when
+        `-audioSource file:<names>` is present. Otherwise it returns
+        `AudioInput`.
+*   **Why**: the seam that lets the Mac tests replace the microphone with
+    files, without touching anything downstream.
+
+##### 46. `App/FreeAsInGuitar/FileAudioSource.swift` (Create, `#if DEBUG`)
+
+*   **Proposed Changes**: `final class FileAudioSource: AudioSource`.
+    *   `init(urls: [URL], pace: .realTime | .asFastAsPossible)`.
+    *   `start()` launches a task that reads each file with `AVAudioFile`,
+        converts it to mono float32, and yields 1024-sample `.chunk`
+        messages in order. At real-time pace it sleeps for each chunk's
+        duration.
+    *   `requestPermission()` returns `true`.
+    *   `stop()` cancels the task.
+    *   `finished: AsyncStream<Void>` signals the end, for tests.
+*   **Why**: drives the integration and UI tests through the real pipeline.
+
+##### 47. `App/FreeAsInGuitar/AnalysisActor.swift` (Create)
 
 *   **Proposed Changes**: `actor AnalysisActor`.
     *   It holds a `Detector`, a capture ring buffer of 5 s, and the current
@@ -1797,10 +1948,10 @@ group, so new files need no project-file edits.
 *   **Why**: the author's option B (a dedicated actor), with `AsyncStream`
     for in-order processing.
 
-##### 46. `App/FreeAsInGuitar/TunerView.swift` (Create)
+##### 48. `App/FreeAsInGuitar/TunerView.swift` (Create)
 
 *   **Proposed Changes**: the root SwiftUI view. It reads
-    `TunerModel.state`, and its subviews are files 47–49. Layout from top to
+    `TunerModel.state`, and its subviews are `StringRow`, `Readout` and `ExpiryLabel`. Layout from top to
     bottom:
     1.  `StringRow`.
     2.  `Readout`, which takes most of the height.
@@ -1817,7 +1968,7 @@ group, so new files need no project-file edits.
 *   **Why**: the only screen. Previews cover UI work without running the
     app.
 
-##### 47. `App/FreeAsInGuitar/StringRow.swift` (Create)
+##### 49. `App/FreeAsInGuitar/StringRow.swift` (Create)
 
 *   **Proposed Changes**: six labels in an `HStack`, using
     `GuitarString.label`.
@@ -1828,7 +1979,7 @@ group, so new files need no project-file edits.
     *   Accessibility labels such as "A string, selected".
 *   **Why**: CUJs 2–5.
 
-##### 48. `App/FreeAsInGuitar/Readout.swift` (Create)
+##### 50. `App/FreeAsInGuitar/Readout.swift` (Create)
 
 *   **Proposed Changes**: one view per `Display` case.
     *   The needle is a horizontal scale from −50 to +50 cents, with a
@@ -1842,7 +1993,7 @@ group, so new files need no project-file edits.
         value is something like "G, 4 cents flat".
 *   **Why**: the display states listed in Goals and the Technical Plan.
 
-##### 49. `App/FreeAsInGuitar/ExpiryLabel.swift` (Create)
+##### 51. `App/FreeAsInGuitar/ExpiryLabel.swift` (Create)
 
 *   **Proposed Changes**:
     *   Reads `Bundle.main.url(forResource: "embedded", withExtension:
@@ -1854,7 +2005,7 @@ group, so new files need no project-file edits.
     *   Shows nothing if any step fails.
 *   **Why**: G8 and CUJ 7.
 
-##### 50. `App/FreeAsInGuitar/DebugOverlay.swift` (Create, `#if DEBUG`)
+##### 52. `App/FreeAsInGuitar/DebugOverlay.swift` (Create, `#if DEBUG`)
 
 *   **Proposed Changes**:
     *   A small monospaced panel showing:
@@ -1870,27 +2021,27 @@ group, so new files need no project-file edits.
     *   A "Capture" button calls `CaptureExporter`.
 *   **Why**: milestone 3 debugging and Q1.
 
-##### 51. `App/FreeAsInGuitar/CaptureExporter.swift` (Create, `#if DEBUG`)
+##### 53. `App/FreeAsInGuitar/CaptureExporter.swift` (Create, `#if DEBUG`)
 
 *   **Proposed Changes**:
     1.  Gets the 5 s snapshot from `AnalysisActor`.
     2.  Writes it with `AVAudioFile` as mono float32 WAV into a temporary
         folder.
-    3.  Writes the `Sidecar` JSON. It uses the same field names as
-        `TunerTestSupport.Sidecar`, defined again here because test support
-        isn't linked into the app. The plucked string and condition are left
-        empty.
+    3.  Writes a small JSON note next to it: the mode, the locked or
+        expected string, the device, the iOS version, the sample rate, the
+        route, and `BuildInfo.tag`.
     4.  Presents a `ShareLink` or `UIActivityViewController` with both
         files.
-*   **Why**: the route by which kind B and C recordings reach the VM.
+*   **Why**: gets an odd case from the phone to the VM, where `tuner-trace`
+    can replay it.
 
-##### 52. `App/FreeAsInGuitar/BuildInfo.swift` (Create; rewritten by `tag-device-build.sh`)
+##### 54. `App/FreeAsInGuitar/BuildInfo.swift` (Create; rewritten by `tag-device-build.sh`)
 
 *   **Proposed Changes**: `enum BuildInfo { static let tag = "untagged" }`.
-*   **Why**: the overlay and the sidecar record which build made a reading,
-    with no Xcode build script.
+*   **Why**: the overlay and the capture note record which build made a
+    reading, with no Xcode build script.
 
-##### 53. `App/FreeAsInGuitar/Assets.xcassets/BrokenString.imageset/` (Create)
+##### 55. `App/FreeAsInGuitar/Assets.xcassets/BrokenString.imageset/` (Create)
 
 *   **Proposed Changes**: `Contents.json` plus `broken-string.svg`. The SVG
     is a single vertical line with a small gap and two short curled ends,
@@ -1898,13 +2049,68 @@ group, so new files need no project-file edits.
     preserved.
 *   **Why**: SF Symbols has no broken-string symbol.
 
+#### iOS test targets and test audio
+
+##### 56. `App/FreeAsInGuitarTestAudio/` (Create, generated)
+
+*   **Proposed Changes**: the scenario WAVs and `scenarios.json` written by
+    `scripts/make-test-audio.sh`. They are committed, and never edited by
+    hand.
+*   **Why**: the shared input for the Mac integration and UI tests.
+
+##### 57. `App/FreeAsInGuitarTests/PipelineTests.swift` (Create)
+
+*   **Proposed Changes**: Swift Testing, hosted in the app, running in the
+    iOS Simulator. For each scenario in `scenarios.json`:
+    1.  Build a `FileAudioSource` (`.asFastAsPossible`), an
+        `AnalysisActor` and a `TunerModel`, the same wiring as the app.
+    2.  Send `.appLaunched`.
+    3.  Play the WAV. Send the scenario's UI events at their sample offsets,
+        through `TunerModel.send`.
+    4.  Record every distinct `state.display`.
+    5.  Check that the recorded sequence matches `expected`.
+
+    Extra tests:
+    *   the stream keeps chunk order under a deliberately slow consumer;
+    *   the dropped-chunk counter and `resetDetector` fire when the buffer
+        overflows;
+    *   throttling never drops the first reading of a pluck;
+    *   `.backgrounded` and then `.foregrounded` stop and restart the source.
+*   **Why**: the integration half of option B. It covers the actor, the
+    stream, throttling, effects and Swift 6 concurrency, none of which can
+    run on Linux.
+
+##### 58. `App/FreeAsInGuitarUITests/CUJUITests.swift` (Create)
+
+*   **Proposed Changes**: XCUITest. Each test launches the app with
+    `-audioSource file:<scenario>` and reads the readout and string row
+    through their accessibility labels and values. One test per CUJ that
+    can run without the microphone:
+    *   CUJ 2: auto mode shows "Low E", then "A", with in-tune or
+        sharp/flat values;
+    *   CUJ 3: "D, tune down" for the slack G, then the broken-string
+        button, then tap G, then "Not this string" → "Tune up" → needle;
+    *   CUJ 4: swipe through guided mode to high E, then swipe left returns
+        to auto mode;
+    *   CUJ 5: "Not this string" for a wrong string in guided mode;
+    *   CUJ 1, permission granted: "Play a string" appears. The file source
+        always grants permission.
+
+    Timing: each check waits up to 3 s for the expected label
+    (`waitForExistence`), instead of fixed sleeps.
+*   **Why**: the UI half of option B. It covers the screen, the gestures and
+    the broken-string button before the phone.
+
 #### Documentation
 
-##### 54. `docs/device-checklist.md` (Create)
+##### 59. `docs/device-checklist.md` (Create)
 
 *   **Proposed Changes**:
     *   **Mac stage (each change):**
-        *   `scripts/mac-check.sh` passes, with the log committed and pushed;
+        *   `scripts/mac-check.sh` passes (package tests, iOS compile,
+            Simulator integration tests), with the log committed and pushed;
+        *   from milestone 5, and before each tagged install:
+            `scripts/mac-check.sh --ui` passes;
         *   every `#Preview` renders;
         *   optional: run on the Mac or in the Simulator to check the flow,
             following the steps in "Linux → Mac → iPhone workflow".
@@ -1922,18 +2128,17 @@ group, so new files need no project-file edits.
         *   run `tuner-synth tones` on the VM, then `afplay` each file on the
             Mac at about 30 cm;
         *   5 trials per tone, recording the settled reading;
-        *   pass at ±2 cents;
-        *   capture each tone as a kind-B fixture.
+        *   pass at ±2 cents.
     *   **G1 log:** a dated line per tuning over 7 days.
-*   **Why**: the manual Mac and iPhone checks that replace a Mac-run test
-    target, and the acceptance procedure.
+*   **Why**: the manual Mac and iPhone checks: what the automated tests can't
+    reach (microphone, session, real playing), and the acceptance procedure.
 
-##### 55. `docs/designs/freeasinguitar.md` (Create, at finalisation)
+##### 60. `docs/designs/freeasinguitar.md` (Create, at finalisation)
 
 *   **Proposed Changes**: the finalised copy of this design.
 *   **Why**: EGM finalisation step.
 
-##### 56. `concepts_brief.md` (Unchanged)
+##### 61. `concepts_brief.md` (Unchanged)
 
 *   **Why**: kept as the historical input. Where this design reverses it
     (automatic detection), Alternative A says so.
@@ -1946,8 +2151,10 @@ group, so new files need no project-file edits.
         through the Darwin path and does an `xcodebuild` compile of the iOS
         app for a generic iOS device.
     *   Before each tagged install: Xcode → Build, Release, for the iPhone.
-*   **Unit Tests**: `swift test` (files 26–38) on Linux on every commit,
-    through the pre-commit hook.
+*   **Unit Tests**:
+    *   Linux fast tier on every commit (debug), through the pre-commit hook.
+    *   Linux full tier (release, `scripts/test.sh --full`) when detector
+        files change, and at the end of each milestone.
 *   **Static Analysis & Linting**:
     *   `scripts/check-core-imports.sh`.
     *   Swift 6 strict concurrency (language mode 6) with warnings treated as
@@ -1956,14 +2163,18 @@ group, so new files need no project-file edits.
 *   **Test Coverage Requirement**: no percentage target. Instead:
     *   every function in `TunerCore` has at least one direct test;
     *   every CUJ step is a row in `ReduceTests`.
-*   **Performance**: `swift test -c release --filter performance`. 10 s of
-    audio is processed in under 1 s on the VM. The iPhone's chunk interval
+*   **Performance**: the `.performance` test in the full tier. 10 s of audio
+    is processed in under 1 s on the VM. The iPhone's chunk interval
     and dropped-chunk count are read from the debug overlay.
 *   **E2E/Integration**:
-    *   Milestone 3 onward: the device checklist (file 54) for each tagged
+    *   Linux: `ScenarioTests` (full tier), running the scenarios through
+        `Detector` → `reduce`.
+    *   Mac, milestone 3 onward: `PipelineTests` in the iOS Simulator,
+        through `scripts/mac-check.sh`.
+    *   Mac, milestone 5 onward: `CUJUITests` in the iOS Simulator, through
+        `scripts/mac-check.sh --ui`.
+    *   iPhone, milestone 3 onward: the device checklist for each tagged
         install.
-    *   Milestone 4: `FixtureTests` with real recordings and aubio reference
-        files.
     *   Milestone 6: the G2 procedure, then the G1 log.
 
 --------------------------------------------------------------------------------
