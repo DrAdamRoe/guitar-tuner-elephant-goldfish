@@ -1,5 +1,15 @@
 # Goldfish Annotated Review Report (Stage 9)
 
+**Status: resolved (2026-12-04).** All PROPOSE FIX items (R1, R2, R4–R38) are applied to `docs/designs/freeasinguitar.md`. Author decisions:
+
+*   **R3 → (b):** `TunerCore` is optimised in Debug builds with `unsafeFlags(["-O"], .when(configuration: .debug))`. The developer tools stay under `#if DEBUG`. Option (a) is recorded as Alternative 30, the fallback if Xcode refuses the flag. Milestone 3 checks it on the phone.
+*   **R8 → (b):** slow tests carry a `.fullTier` trait, enabled when `TUNER_FULL=1`. `scripts/test.sh --full` sets it. Option (a) is recorded as Alternative 31.
+*   The author's reason for both: "scales better and is cleaner".
+
+R39 is recorded as an accepted trade-off. R40 is declined. R41 is a device-checklist line, not a design change.
+
+New file entries are numbered 62–74: the per-script entries (62–68), `project.pbxproj`, the deleted template files, `mac-check.log`, `debug-captures/` and `RingBufferTests.swift`.
+
 **Target:** `docs/designs/freeasinguitar.md`. The main scope is the DetailedRange, lines 1416–2560. Some fixes also touch the Technical Plan where the plan and the spec must agree.
 
 **Findings from:**
