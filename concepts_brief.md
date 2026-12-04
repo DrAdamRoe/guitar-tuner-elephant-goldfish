@@ -501,6 +501,9 @@ to the project file.
 
 ### Open questions for the author
 
-1. **Xcode and Swift version on the Mac, and the iPhone's iOS version.** Run
-   `xcrun swift --version` and `xcodebuild -version`. Milestone 1 pins Swift
-   from these. The author will provide them.
+1. **Xcode version and the iPhone's iOS version.** The Mac's Swift is now
+   known: **Apple Swift 6.4.2** (swift-driver 1.168.6, macOS 27.2, arm64).
+   Milestone 1 pins Linux Swift to 6.4.2 (`.swift-version`,
+   `swift-tools-version:6.4`, Swift 6 language mode). Still needed before
+   milestone 3: `xcodebuild -version` and the iPhone's iOS version, to confirm
+   that this Xcode can install to that phone.
