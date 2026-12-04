@@ -1,2 +1,0 @@
-local push test
-vm push test 
