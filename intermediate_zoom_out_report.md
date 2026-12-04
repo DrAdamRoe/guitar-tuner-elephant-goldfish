@@ -186,3 +186,103 @@ The fifth (M4) asks whether the provisional lock is needed at all.
 - **Audio failure events:** `engineConfigurationChanged` and `audioStartFailed`, with "paused — tap to resume", are justified. The problems are the missing guards (M2) and `mediaServicesReset` (N5).
 - **Throttle and drops:** removing the throttle, and detecting drops through `seq`, are both sound.
 - **Alternatives:** the numbering and cross-references are correct.
+
+---
+
+# Stage 8 re-audit (the one permitted re-check, after commits b689457 and b71560e)
+
+**Verdict:** 0 Blockers, 2 new Majors, 8 new Nits.
+
+All 13 first-pass findings are resolved, except N1, which is partly resolved. The reviewer traced the new subharmonic rule by hand and confirmed it is correct:
+
+*   D3, G3, B3 and E4 read on their 2nd harmonic end at their own pitch.
+*   E2 read at E4 ends at E2, k = 4 in total.
+*   E2 read at B3 and A2 read at E4 also end at the right pitch.
+
+It also checked the listening table against CUJ 1, CUJ 6 and the round trip to Settings.
+
+## Status of the first-pass findings
+
+| ID | Status | Note |
+|---|---|---|
+| M1 (largest k) | Resolved | Iteration logic verified case by case. The new NM1 is a separate problem with the margin. |
+| M2 (unguarded listening transitions) | Resolved | One edge case remains: NN1. |
+| M3 (sample rate handled three ways) | Resolved | Handled only in the audio stream now. File 18 is an empty stub: NN8. |
+| M4 (provisional lock) | Resolved | Two consequences are not recorded: NN4 and NN5. |
+| M5 (G2 pre-check can't pass) | Resolved as written | The replacement check brings its own problem: NM2. |
+| N1 (constants "only place") | Partly resolved | File 9 still says "the only place the values are listed" (1615–1616). The pseudocode hard-codes "50 ms" (1694). The 40 and 80 pt swipe distances are not in the table. |
+| N2–N8 | Resolved | |
+
+## New findings
+
+### NM1 (Major): The subharmonic check can fire only in a narrow band
+
+*   **Where:** 419–425, 1643–1656, 687–688, 1922–1933.
+*   **Issue:** the margin (0.1) is an absolute step below the starting dip. That dip is at most `yinThreshold` (0.15), and the normalised value can't go below 0. So the check can move to k·L only when the dip at L lies between 0.1 and 0.15.
+*   **Why it matters:** the harder a harmonic dominates, the lower the dip at L, and below 0.1 the check can never fire. That is exactly the case G4 exists for. Nothing stops `octaveCheckMargin` from being set at or above `yinThreshold` during retuning, which would switch the check off without any test failing.
+*   **Suggestion:**
+    *   State the trade-off in step 4.
+    *   Add `octaveCheckMargin < yinThreshold` to `ConstantsTests`.
+    *   Add a G4 case with a very strongly dominant harmonic.
+    *   If that case fails, use a relative margin, or compare raw difference values.
+
+### NM2 (Major): The G2 level pre-check discards the harmonic-rich low E and has no outcome for a failure
+
+*   **Where:** 128–135, 1339, 1892–1897, 2501–2506.
+*   **Issue:**
+    *   The check measures the level at the fundamental. For the harmonic-rich tone that level is low by design, so the trial the detector most needs to pass is the one most likely to be thrown out.
+    *   The document doesn't say what happens after a playback failure. G2 could pass with no low-E trials at all.
+    *   The noise bins around 82 Hz reach below 0 Hz.
+*   **Suggestion:**
+    *   Apply the check to sine tones only, or accept 20 dB at any one of the first few harmonics.
+    *   Say that a tone that fails playback counts as "not tested", and G2 isn't passed while any tone is untested.
+    *   Take the noise bins from one side of the target only.
+
+### NN1 (Nit): `scenePhase` mapping not stated
+
+*   **Issue:** if `.inactive → .active` also sends `foregrounded`, then pulling down Control Center or declining a call banner would resume listening. That overrides `shouldResume: false`. `appLaunched` and `foregrounded` also duplicate each other.
+*   **Suggestion:** only `.background ↔ .active` transitions send these events. Consider dropping `appLaunched`.
+
+### NN2 (Nit): Resuming keeps the auto-mode lock
+
+*   **Suggestion:** any transition that returns `resetDetector` also clears the lock.
+
+### NN3 (Nit): The Technical Plan's step 3 says "the first lag below the threshold"
+
+*   **Issue:** `firstDip` follows the curve down to that dip's local minimum, so step 3 describes the lag differently.
+*   **Suggestion:** say "the local minimum of the first dip below the threshold" in step 3.
+
+### NN4 (Nit): A re-pluck blanks the readout for about 250–350 ms
+
+*   **Issue:** each new pluck releases the lock and shows "listening…" until the reading settles. This is a cost of the chosen rule, and it is not recorded.
+*   **Suggestion:** record it. A cheap variant, if it bothers you: keep the old highlight and show "listening…" only in the readout.
+
+### NN5 (Nit): Alternative 8's reason also applies to the chosen rule
+
+*   **Issue:** the first settled reading is the median of one frame, so the chosen rule also locks on a single frame.
+*   **Suggestion:** reword the reason, or require a minimum number of frames in the settle window before the first match.
+
+### NN6 (Nit): In the detector pseudocode, loudness comes from the pitch result
+
+*   **Issue:** a frame with no clear pitch has no loudness value, so onsets could be missed during the attack.
+*   **Suggestion:** compute RMS for every frame, independently of `analyze`.
+
+### NN7 (Nit): Leftover lock wording
+
+*   **Issue:** "ends with a final lock" (1984). "Sticks for the whole note" (101) overstates the rule.
+
+### NN8 (Nit): File 18 stub
+
+*   **Issue:** file 18 is kept as "(No file)" only to preserve numbering. File 9's "only place" claim is listed under N1.
+
+## Deferred Stage 5 items (for Stage 9)
+
+These are all still open:
+
+*   **IC-4:** the Mac stage is started and reported by hand.
+*   **ZO-4:** the scenario-WAV pipeline. It also appears in the Technical Plan (926–934). `Scenario: Codable` still holds tuple fields (1818, 1863), and the test audio ships in Release builds.
+*   **ZO-5:** the Mac commits the log and `BuildInfo`.
+*   **ZO-6:** the `RingBuffer` "never allocates" claim.
+*   **ZO-8:** the pre-commit hook triggers on a list of file names.
+
+ZO-9 is resolved.
