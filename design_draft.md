@@ -170,8 +170,10 @@ The problem looks simple, but four parts of it are hard:
     AltStore/SideStore in this version. An App Store release is possible
     later.
 *   Android, web, or users other than the author.
-*   Treating Mac or Simulator pitch readings as evidence of accuracy. The Mac
-    is used only to play test tones.
+*   Treating Mac or Simulator pitch readings as evidence of accuracy. Running
+    the app on the Mac or in the Simulator is allowed for checking screens and
+    flow (see "Linux → Mac → iPhone workflow"). The Mac also plays the G2 test
+    tones.
 *   Accuracy against an absolute reference beyond G2. When playing alone, a
     shared offset of a few cents across all six strings can't be heard.
 
@@ -1041,6 +1043,75 @@ contains code in this document. Signatures and pseudocode only.
 Milestone 1 already has a head start: Swift 6.4.2 is installed at
 `~/.local/share/swift-6.4.2` and was checked with a probe package.
 
+### Linux → Mac → iPhone workflow
+
+Every change goes through three stages, in this order. A stage only starts
+when the one before it passes.
+
+```text
+ Stage 1: Linux VM (agent)        Stage 2: Mac (author)               Stage 3: iPhone (author)
+ ───────────────────────────      ──────────────────────────────      ─────────────────────────
+ write code                       git pull                            tag-device-build.sh
+ scripts/test.sh                  scripts/mac-check.sh                Xcode → Run on iPhone
+ pre-commit hook                    · swift test (Darwin path)        device checklist (file 54)
+ git push                           · xcodebuild for iOS              play / capture / read overlay
+                                  Xcode Previews: all states
+                                  optional: run on Mac or Simulator
+                                    for flow only (no readings)
+        ▲                                     │                                    │
+        └──────── mac-check.log, captures, notes go back by git push / paste ──────┘
+```
+
+**Stage 1, Linux (agent):**
+
+*   Writes code and runs `scripts/test.sh`. The pre-commit hook blocks the
+    commit if a test fails.
+*   Pushes to the working branch.
+*   Can't compile the iOS layer (files 42–53), so it says in each push
+    message which iOS files changed and need a Mac compile.
+
+**Stage 2, Mac (author):**
+
+1.  `git pull`, then run `scripts/mac-check.sh` (file 40). It runs:
+    *   `swift test`. This is the same suite as Linux, but through the
+        `Darwin` branch of `Math.swift`. It is the first time that branch is
+        exercised.
+    *   `xcodebuild build -project App/FreeAsInGuitar.xcodeproj -scheme
+        FreeAsInGuitar -destination 'generic/platform=iOS'`. This is the
+        first time the iOS layer is compiled.
+
+    It writes both results to `mac-check.log` at the repository root. The
+    file is committed and pushed, so the agent can read it with `git pull`.
+    Pasting its last 50 lines into the chat works too.
+2.  Open Xcode and look through the `#Preview`s in `TunerView.swift`. There
+    is one preview per display state in both modes.
+3.  Optional: run the app on the Mac (My Mac, "Designed for iPad") or in the
+    iOS Simulator. This checks the flow:
+    *   the permission prompt;
+    *   the broken-string button;
+    *   swipes and taps in guided mode;
+    *   swiping left on high E returning to auto mode;
+    *   the denied-permission screen.
+
+    Pitch readings on the Mac are ignored. Its microphone and audio path
+    aren't the phone's.
+
+If step 1 fails, the agent fixes the problem on Linux and the cycle
+repeats. Nothing goes to the phone until `mac-check.sh` passes.
+
+**Stage 3, iPhone (author):**
+
+1.  Run `scripts/tag-device-build.sh`, then Xcode → Run, with the iPhone
+    as the destination.
+2.  Go through the device checklist (file 54). Use the debug overlay to
+    read values on screen, and the Capture button to save recordings.
+3.  Send recordings back with AirDrop to the Mac, then commit them under
+    `Fixtures/` and push.
+4.  Send observations back as notes in the chat.
+
+No network is needed on the phone at any point. The app makes no network
+connections. AirDrop and a USB cable both work offline.
+
 ### Target Files to Create/Modify
 
 #### Repository root
@@ -1607,8 +1678,22 @@ All tests use swift-testing (`@Test`, `#expect`). Expected values come from
             `App/FreeAsInGuitar/BuildInfo.swift`.
         *   Commits it, then creates the git tag.
         *   The author runs it on the Mac before each install.
+    *   `mac-check.sh`, for the Mac only:
+        1.  Runs `scripts/check-core-imports.sh` and `swift test`.
+        2.  Runs `xcodebuild build -project App/FreeAsInGuitar.xcodeproj
+            -scheme FreeAsInGuitar -destination 'generic/platform=iOS'
+            -quiet`. This only compiles; it needs no signing for a generic
+            iOS device.
+        3.  Writes `mac-check.log`. The log starts with a header giving the
+            date, the git commit, `xcodebuild -version` and `swift
+            --version`. Then come the test summary and the compiler errors
+            and warnings (filtered with `grep -E "error:|warning:"`), with the
+            full `xcodebuild` output at the end.
+        4.  Exits non-zero if either step failed.
+        5.  Prints a reminder to commit and push the log.
 *   **Why**: the same commands on both machines, and the commit-time check
-    from G7.
+    from G7. `mac-check.sh` is how Mac compile results get back to the
+    agent, which can't compile the iOS layer.
 
 #### iOS app (`App/`)
 
@@ -1817,6 +1902,11 @@ group, so new files need no project-file edits.
 ##### 54. `docs/device-checklist.md` (Create)
 
 *   **Proposed Changes**:
+    *   **Mac stage (each change):**
+        *   `scripts/mac-check.sh` passes, with the log committed and pushed;
+        *   every `#Preview` renders;
+        *   optional: run on the Mac or in the Simulator to check the flow,
+            following the steps in "Linux → Mac → iPhone workflow".
     *   **First install:** Developer Mode on (which reboots), trust the
         developer certificate, wireless debugging on, the free account
         limits, and Xcode 27.2 with iOS 27.2.1.
@@ -1834,8 +1924,8 @@ group, so new files need no project-file edits.
         *   pass at ±2 cents;
         *   capture each tone as a kind-B fixture.
     *   **G1 log:** a dated line per tuning over 7 days.
-*   **Why**: the manual checks that replace a Mac-run test target, and the
-    acceptance procedure.
+*   **Why**: the manual Mac and iPhone checks that replace a Mac-run test
+    target, and the acceptance procedure.
 
 ##### 55. `docs/designs/freeasinguitar.md` (Create, at finalisation)
 
@@ -1850,9 +1940,11 @@ group, so new files need no project-file edits.
 ### Verification Plan
 
 *   **Compilation/Build**:
-    *   `scripts/test.sh` on Linux (Swift 6.4.2) and on the Mac.
-    *   Xcode 27.2: Product → Build for the FreeAsInGuitar scheme, Debug and
-        Release, for "Any iOS Device".
+    *   `scripts/test.sh` on Linux (Swift 6.4.2).
+    *   `scripts/mac-check.sh` on the Mac (Xcode 27.2). It runs `swift test`
+        through the Darwin path and does an `xcodebuild` compile of the iOS
+        app for a generic iOS device.
+    *   Before each tagged install: Xcode → Build, Release, for the iPhone.
 *   **Unit Tests**: `swift test` (files 26–38) on Linux on every commit,
     through the pre-commit hook.
 *   **Static Analysis & Linting**:
