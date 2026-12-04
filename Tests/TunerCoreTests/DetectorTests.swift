@@ -253,6 +253,36 @@ import TunerTestSupport
     #expect(abs(cents(shifted, relativeTo: base) - 2) <= 0.05)
   }
 
+  // MARK: Difference methods
+
+  /// The FFT and direct difference functions give the same readings.
+  @Test(arguments: [0, 3, 5]) func bothDifferenceMethodsReadTheSame(string: Int) {
+    var p = Pluck.phoneLike(f0: Tuning.standard[string].hz)
+    p.duration = 1.5
+    let audio = silence(seconds: 0.25) + render(p)
+    var a = Detector(sampleRate: 48_000, differenceMethod: .fft)
+    var b = Detector(sampleRate: 48_000, differenceMethod: .direct)
+    var start = 0
+    var compared = 0
+    while start < audio.count {
+      let chunk = Array(audio[start..<min(audio.count, start + 1024)])
+      let ra = a.process(chunk: chunk)
+      let rb = b.process(chunk: chunk)
+      #expect((ra == nil) == (rb == nil))
+      if let ra, let rb {
+        #expect(ra.phase == rb.phase && ra.pluckID == rb.pluckID)
+        #expect(ra.debug.lag == rb.debug.lag && ra.debug.subharmonicK == rb.debug.subharmonicK)
+        #expect((ra.hz == nil) == (rb.hz == nil))
+        if let ha = ra.hz, let hb = rb.hz {
+          #expect(abs(cents(ha, relativeTo: hb)) < 0.01, "\(ha) vs \(hb)")
+          compared += 1
+        }
+      }
+      start += 1024
+    }
+    #expect(compared > 50)
+  }
+
   // MARK: Speed (full tier)
 
   @Test(.fullTier, .tags(.performance)) func detectorPerformanceTenSecondsUnderOneSecond() {

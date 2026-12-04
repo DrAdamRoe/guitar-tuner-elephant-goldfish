@@ -13,6 +13,7 @@ let usage = """
   usage:
     tuner-trace <file.wav> [--chunk N]
     tuner-trace --level <Hz> <file.wav>
+    tuner-trace --bench
   """
 
 func load(_ path: String) -> (samples: [Float], sampleRate: Double) {
@@ -113,8 +114,37 @@ func level(hz: Double, path: String) {
       : "NOT TESTED: no harmonic is 20 dB above the floor")
 }
 
+/// Times the detector with each difference method on 10 s of a
+/// `phoneLike` low E, 5 runs each, and prints the median and fastest run.
+func bench() {
+  var p = Pluck.phoneLike(f0: Tuning.standard[0].hz)
+  p.duration = 10
+  let audio = render(p)
+  let chunks = stride(from: 0, to: audio.count, by: 1024).map {
+    Array(audio[$0..<min(audio.count, $0 + 1024)])
+  }
+  print("10 s of audio at 48 kHz, 1024-sample chunks, 5 runs per method")
+  for method in DifferenceMethod.allCases {
+    var times: [Double] = []
+    for _ in 0..<5 {
+      var detector = Detector(sampleRate: 48_000, differenceMethod: method)
+      let elapsed = ContinuousClock().measure {
+        for chunk in chunks { _ = detector.process(chunk: chunk) }
+      }
+      times.append(
+        Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18)
+    }
+    times.sort()
+    print(
+      "\(method.rawValue):\tmedian \(fmt(times[2], 3)) s (\(fmt(times[2] * 10, 1)) % of real time), fastest \(fmt(times[0], 3)) s"
+    )
+  }
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
-if args.first == "--level" {
+if args == ["--bench"] {
+  bench()
+} else if args.first == "--level" {
   guard args.count == 3, let hz = Double(args[1]), hz > 0 else { fail(usage) }
   level(hz: hz, path: args[2])
 } else if let path = args.first, !path.hasPrefix("-") {

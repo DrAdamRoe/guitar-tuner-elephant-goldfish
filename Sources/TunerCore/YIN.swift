@@ -23,9 +23,62 @@ func lagRange(sampleRate: Double) -> (minLag: Int, maxLag: Int) {
 /// Step 2: the difference function. `x` holds a window of `W` samples
 /// followed by `maxLag` more, so `x.count == W + maxLag`. For each lag τ in
 /// `0...maxLag`, `d[τ] = Σ_{j<W} (x[j] − x[j+τ])²`.
-func difference(_ x: [Float], maxLag: Int) -> [Float] {
-  var f = DifferenceFunction(count: x.count, maxLag: maxLag)
+func difference(_ x: [Float], maxLag: Int, method: DifferenceMethod = .fft) -> [Float] {
+  var f = DifferenceFunction(count: x.count, maxLag: maxLag, method: method)
   return f.compute(x)
+}
+
+/// Step 2 as the direct sum: about 1.5 million multiply-adds per hop at
+/// 48 kHz. Kept alongside the FFT version so the two can be timed against
+/// each other on the Mac and the phone.
+func directDifference(_ x: [Float], maxLag: Int) -> [Float] {
+  let w = x.count - maxLag
+  precondition(w > 0 && maxLag >= 0, "difference needs window + maxLag samples")
+  var d = [Float](repeating: 0, count: maxLag + 1)
+  guard maxLag >= 1 else { return d }
+  // Four independent accumulators of 8 lanes each, so successive adds don't
+  // wait on each other.
+  let blocks = w / 32
+  let tail = blocks * 32
+  x.withUnsafeBufferPointer { xp in
+    d.withUnsafeMutableBufferPointer { dp in
+      let base = UnsafeRawPointer(xp.baseAddress!)
+      let stride = MemoryLayout<Float>.stride
+      for tau in 1...maxLag {
+        @inline(__always) func diff(_ offset: Int) -> SIMD8<Float> {
+          let a = base.loadUnaligned(fromByteOffset: offset * stride, as: SIMD8<Float>.self)
+          let b = base.loadUnaligned(
+            fromByteOffset: (offset + tau) * stride, as: SIMD8<Float>.self)
+          return a - b
+        }
+        var acc0 = SIMD8<Float>(repeating: 0)
+        var acc1 = acc0
+        var acc2 = acc0
+        var acc3 = acc0
+        var j = 0
+        for _ in 0..<blocks {
+          let d0 = diff(j)
+          let d1 = diff(j + 8)
+          let d2 = diff(j + 16)
+          let d3 = diff(j + 24)
+          acc0 += d0 * d0
+          acc1 += d1 * d1
+          acc2 += d2 * d2
+          acc3 += d3 * d3
+          j += 32
+        }
+        var sum = ((acc0 + acc1) + (acc2 + acc3)).sum()
+        var k = tail
+        while k < w {
+          let e = xp[k] - xp[k + tau]
+          sum += e * e
+          k += 1
+        }
+        dp[tau] = sum
+      }
+    }
+  }
+  return d
 }
 
 /// Step 3: the cumulative-mean-normalised difference. `cmnd[0] = 1`, and
