@@ -295,13 +295,13 @@ most detector problems without touching the phone.
       and confidence, the zone rule that fired, and the build tag.
   * Install with Xcode free personal signing, and show the expiry countdown.
   * MIT licence. Third-party code only under permissive licences.
-  * **Success criterion 1 (accuracy):**
+  * **Success criterion 1 (engineering test for accuracy):**
     * Generate tones on the Linux VM at the six exact target frequencies: a
       sine plus a harmonic-rich pluck tone for each.
     * Play them with `afplay` from the Mac at about 30 cm, 5 trials per tone.
     * Pass: every settled median within ±2 cents.
     * The captures are kept as kind-B test files.
-  * **Success criterion 2 (real use):**
+  * **Success criterion 2 (real use, the deciding criterion):**
     * After tuning with the app, the guitar sounds in tune to the author.
     * Checks by ear use octaves and unisons only: the 12th-fret harmonic
       against the fretted 12th, and the 5th-fret harmonic of low E against
@@ -480,21 +480,27 @@ to the project file.
    expiry countdown, VoiceOver labels. Tune the display constants.
 6. **Acceptance.** Criterion 1 on the iPhone, then criterion 2 over 7 days.
 
+### Author answers (round 3)
+
+* **VM permissions:** the agent may use `sudo` on the VM only to install the
+  Swift toolchain, `aubio-tools`, and Podman or Docker if needed. Anything else
+  needs asking first.
+* **Bundle ID:** `io.github.dradamroe.elephant-goldfish-guitar-tuner.dev`
+  while on free signing. The author doesn't own dradamroe.com. The `.dev`
+  suffix keeps the plain ID free for a possible paid-account or App Store
+  build later.
+* **Display name:** FreeAsInGuitar.
+* **aubio:** automatic gross-error check against committed golden files, as
+  in Analysis 6.
+* **What success means:** the author plays only on their own. If the guitar
+  sounds in tune to them, that's good enough. Criterion 2 (real use, by ear)
+  is the success criterion. Criterion 1 (generated tones, ±2 cents) stays as
+  an engineering test, because it is cheap and catches detector bugs that ears
+  might not. A shared offset across all six strings is inaudible when playing
+  alone. A detector error that differs from string to string is not.
+
 ### Open questions for the author
 
-1. **Xcode and Swift version on the Mac.** Run `xcrun swift --version` and
-   `xcodebuild -version`, and check the iPhone's iOS version. Milestone 1
-   pins Swift from these.
-2. **VM permissions.** May the agent use `sudo` on the VM to install the Swift
-   toolchain, `aubio-tools`, and if needed Podman or Docker?
-3. **Bundle ID prefix.** `com.dradamroe.…` implies owning the domain
-   dradamroe.com. If you don't own it, the usual form is
-   `io.github.dradamroe.elephant-goldfish-guitar-tuner`. It only becomes
-   truly permanent at the first App Store upload. An ID first registered under
-   a free account may not move cleanly to a paid one later; this is
-   unverified. A `.dev` suffix during free signing would avoid that. Decide
-   before milestone 3.
-4. **App display name** on the home screen.
-5. **aubio's role.** Keep it as a gross-error check with golden files (current
-   plan)? Or make it a manual diagnostic with no test gate, which one reviewer
-   preferred as simpler?
+1. **Xcode and Swift version on the Mac, and the iPhone's iOS version.** Run
+   `xcrun swift --version` and `xcodebuild -version`. Milestone 1 pins Swift
+   from these. The author will provide them.
