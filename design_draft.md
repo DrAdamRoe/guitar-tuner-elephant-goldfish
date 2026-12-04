@@ -326,8 +326,8 @@ sample rates, `Reading`s, events, effects, and `State`. No Apple types enter
 There is one fixed, ordered list of six strings. Each string has a name and a
 target frequency, computed from A4 = 440 Hz in equal temperament: 82.4069,
 110.0000, 146.8324, 195.9977, 246.9417 and 329.6276 Hz. Guided-mode
-navigation and nearest-string search use `count`, so the code never hard-codes the number
-six.
+navigation and nearest-string search use `count`, so the code never
+hard-codes the number six.
 
 #### Detector
 
@@ -708,9 +708,8 @@ The suites that back the goals:
     *   The result is the same with random chunk sizes, using a seeded
         generator and printing the seed if a test fails.
     *   The result is the same at any loudness.
-*   **Pure functions:** `reduce` (both modes, the locking rule, the toggle, the guided-pass
-    end on high E, no wrap on low E,
-    pausing), `classify`, `matchString`, the SystemEvent mapping, and
+*   **Pure functions:** `reduce` (both modes, the locking rule, the toggle,
+    the guided-pass end on high E, no wrap on low E, pausing), `classify`, `matchString`, the SystemEvent mapping, and
     `daysRemaining` have table-driven tests.
 
 The identification, octave-error, and wrong-string suites are written before
