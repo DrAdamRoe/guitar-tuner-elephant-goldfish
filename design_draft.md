@@ -357,10 +357,19 @@ Each call does the following:
         a note an octave too low.
     *   If no lag falls below the threshold, the frame has no clear pitch.
     *   Confidence = 1 − the normalised value at that lag.
-4.  **Octave check.** Before accepting the lag, compare the dip at twice the
-    lag (one octave lower) with the dip at the lag itself. If the dip at
-    twice the lag is almost as deep, within the octave-check margin, prefer
-    it. This catches a weak fundamental read an octave too high.
+4.  **Octave check.** Before accepting the lag L, look at the normalised dip
+    at 2L, which is one octave lower.
+    *   A sound that truly repeats every L samples also repeats every 2L, so
+        its dip at 2L is about as deep as at L. In that case, keep L.
+    *   If the true period is 2L and the fundamental is weak, the sound only
+        nearly repeats at L. Then the dip at 2L is clearly *deeper*. Switch to
+        2L only when the dip at 2L is lower than the dip at L by more than the
+        octave-check margin.
+
+    This catches a weak fundamental read an octave too high, without halving
+    correct readings. The synthetic tests need cases for both directions:
+    *   a weak-fundamental low E must read as low E;
+    *   a clean high E must stay high E and never become E3.
 5.  **Measure.** Refine the lag to a fraction of a sample with a parabola
     through the raw difference values. The YIN paper recommends the raw
     values, not the normalised ones, which bias the result. Frequency =
