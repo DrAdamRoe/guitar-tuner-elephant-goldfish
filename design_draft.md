@@ -46,7 +46,8 @@ Guided mode adds "not this string". Auto mode adds "unclear" for a pitch that
 isn't close enough to any string, with a hint to use guided mode.
 
 Pitch detection and all app logic live in `TunerCore`, a Swift package that
-imports nothing. This means the agent can build and test it on Linux. A thin
+uses no Apple frameworks and no Foundation. Its only import is the platform C
+math library, in one file. This means the agent can build and test it on Linux. A thin
 iOS layer connects the microphone and the screen to it. The source is
 MIT-licensed, so it can go on the App Store later.
 
@@ -137,8 +138,9 @@ The problem looks simple, but four parts of it are hard:
     auto mode, with no menus, accounts, or settings. During normal tuning the
     author doesn't touch the screen. The only prompt is the system's one-time
     microphone permission request.
-*   **G7. The agent can test almost all logic on Linux.** `TunerCore` imports
-    nothing. It holds:
+*   **G7. The agent can test almost all logic on Linux.** `TunerCore` uses no
+    frameworks. Its only import is the platform C math library (Darwin or
+    Glibc), in `Math.swift`. It holds:
     *   the detector;
     *   the string matching;
     *   the classification into display states;
@@ -290,7 +292,8 @@ This applies to any string. G is the example.
 
 The system has two halves:
 
-*   **`TunerCore`** is a Swift package that imports nothing. It is built and
+*   **`TunerCore`** is a Swift package with no framework imports. Its only
+    import is the platform C math library, in `Math.swift`. It is built and
     tested by the agent on Linux, and also compiled into the iPhone app.
 *   **The iOS layer** connects the microphone and the screen to `TunerCore`.
     The author builds and runs it on the Mac.
@@ -471,6 +474,7 @@ never "tune up" or "tune down".
         permissionUnknown`;
     *   `display: Display`.
 *   `Event`:
+    *   `appLaunched`;
     *   `reading(Reading?)`;
     *   `toggleGuided` (the broken-string button);
     *   `swipeNext`, `swipePrevious`, `tap(index)` (guided mode only;
@@ -479,7 +483,8 @@ never "tune up" or "tune down".
     *   `interruptionBegan`, `interruptionEnded(shouldResume)`;
     *   `backgrounded`, `foregrounded`;
     *   `sampleRateChanged(Double)`.
-*   `Effect`: `startAudio`, `stopAudio`, `resetDetector`, `openSettings`.
+*   `Effect`: `startAudio`, `stopAudio`, `resetDetector`,
+    `requestPermission`, `openSettings`.
 
 **Auto mode, the locking rule:**
 
@@ -713,8 +718,9 @@ SF Symbols has no broken-string symbol.
 *   **`scripts/test.sh`** runs `swift build` and `swift test` with the Swift
     6.4.2 toolchain installed at `~/.local/share/swift-6.4.2`, or with `swift`
     on the Mac.
-*   **A pre-commit hook** runs `scripts/test.sh` and blocks Apple-only and
-    Foundation imports in `Sources/TunerCore`.
+*   **A pre-commit hook** runs `scripts/test.sh` and blocks every `import`
+    in `Sources/TunerCore`, except `import Darwin` and `import Glibc` in
+    `Math.swift`.
 
 ### Test strategy
 
@@ -990,6 +996,882 @@ and their medians must be within ±2 cents.
     *   Only tagged commits (`device-YYYYMMDD`) are installed on the phone.
     *   Rolling back means rebuilding an earlier tag in Xcode.
     *   No data is saved, so there is nothing to migrate.
+
+--------------------------------------------------------------------------------
+
+### Additional Resources
+
+*   `concepts_brief.md`: the brainstorm brief and two rounds of review
+    findings.
+*   A. de Cheveigné and H. Kawahara, "YIN, a fundamental frequency estimator
+    for speech and music", J. Acoust. Soc. Am. 111(4), 2002.
+*   aubio 0.4.9 `aubiopitch` (Debian package `aubio-tools`), used only as a
+    test oracle.
+
+### Future Improvements
+
+*   **Paid developer account:** one-year signing, if the weekly reinstall gets
+    in the way of using the app.
+*   **App Store release:** this needs privacy labels ("Data Not Collected"),
+    App Review, and moving from the `.dev` bundle ID.
+*   **Auto-advance in guided mode:** revisit if swiping gets annoying.
+*   **`AVAudioSinkNode`:** if `installTap` chunks turn out too slow (Q1).
+*   **Other tunings:** the tuning is already a data list, so drop D or open
+    tunings would mostly mean adding a picker.
+
+--------------------------------------------------------------------------------
+
+## Detailed Implementation Plan
+
+Paths are relative to the repository root. "Agent" means the coding agent on
+the Linux VM. "Author" means work done by hand on the Mac or iPhone. No file
+contains code in this document. Signatures and pseudocode only.
+
+### Build order (milestones)
+
+| # | Milestone | Done when |
+|---|---|---|
+| 1 | Toolchain and skeleton | `scripts/test.sh` passes on Linux with Swift 6.4.2; pre-commit hook installed |
+| 2 | Core on synthetic signals | Suites G3, G4, G5 and lock pass on kind-A signals; all pure-function tests pass |
+| 3 | First iPhone build | App shows raw Hz/cents with overlay and capture; chunk interval measured; kind-B and kind-C recordings captured |
+| 4 | Core on real recordings | Kind-B and kind-C tests and aubio comparison pass; detector constants retuned |
+| 5 | Interaction | Both modes, all display states, expiry countdown, VoiceOver; display constants retuned |
+| 6 | Acceptance | G2 on the iPhone, then G1 over 7 days |
+
+Milestone 1 already has a head start: Swift 6.4.2 is installed at
+`~/.local/share/swift-6.4.2` and was checked with a probe package.
+
+### Target Files to Create/Modify
+
+#### Repository root
+
+##### 1. `Package.swift` (Create)
+
+*   **Type / Scope**: SwiftPM manifest.
+*   **Proposed Changes**:
+    *   `// swift-tools-version:6.4`, `swiftLanguageModes: [.v6]`.
+    *   `platforms: [.iOS(.v17), .macOS(.v14)]`. The Linux build ignores
+        these.
+    *   Products:
+        *   library `TunerCore`, the only product the iOS app links;
+        *   executables `tuner-trace` and `tuner-synth`.
+    *   Targets:
+        *   `TunerCore` with no dependencies;
+        *   `TunerTestSupport`, depending on `TunerCore`;
+        *   `tuner-trace` and `tuner-synth`, depending on `TunerCore` and
+            `TunerTestSupport`;
+        *   test target `TunerCoreTests`, depending on `TunerCore` and
+            `TunerTestSupport`, with `Fixtures/` passed as a resource-free
+            path. Tests find it relative to `#filePath`.
+    *   No external package dependencies.
+*   **Why**: the core has to build the same way on Linux and in Xcode. The
+    iOS app links only `TunerCore`, so test and tool code never ship.
+
+##### 2. `.swift-version` (Create)
+
+*   **Proposed Changes**: contains `6.4.2`.
+*   **Why**: records the pinned version, matching the Mac's Xcode 27.2. Tools
+    like swiftly read this file.
+
+##### 3. `.gitignore` (Create)
+
+*   **Proposed Changes**: `.build/`, `.swiftpm/`, `*.xcuserstate`,
+    `xcuserdata/`, `DerivedData/`, `.DS_Store`, `Fixtures/**/*.tmp`.
+*   **Why**: keeps build output and per-user Xcode state out of git.
+
+##### 4. `LICENSE` (Create)
+
+*   **Proposed Changes**: MIT licence text, "Copyright (c) 2026 Adam Roe".
+*   **Why**: G9; required before the repository is public.
+
+##### 5. `THIRD_PARTY_NOTICES` (Create)
+
+*   **Proposed Changes**:
+    *   A header explaining the file's purpose.
+    *   It lists no third-party code at first.
+    *   If code is adapted from Beethoven or sevagh/pitch-detection (both
+        MIT), their copyright and licence text are added here.
+*   **Why**: G9, and the attribution rule from the brief.
+
+##### 6. `README.md` (Modify)
+
+*   **Proposed Changes**: keep the current motivation paragraph. Add:
+    *   what the app does, covering both modes;
+    *   the repository layout;
+    *   how to run the tests on Linux and on the Mac;
+    *   how to create the Xcode project (summary of file 41);
+    *   how to install on the iPhone with free signing;
+    *   the fixture workflow;
+    *   a link to the design doc.
+*   **Why**: the only entry point for a new session or a reader on GitHub.
+
+#### TunerCore library (`Sources/TunerCore/`)
+
+Rule for every file in this target: no `import` statements, except in
+`Math.swift`. The pre-commit hook enforces this.
+
+##### 7. `Sources/TunerCore/Math.swift` (Create)
+
+*   **Proposed Changes**:
+    *   A conditional import: `Darwin` on Apple platforms, `Glibc` on Linux.
+        Any other platform fails with a compile error.
+    *   Internal wrappers `log2(_ x: Double) -> Double` and
+        `exp2(_ x: Double) -> Double`.
+    *   `cents(_ hz: Double, relativeTo ref: Double) -> Double` = `1200 ×
+        log2(hz / ref)`.
+    *   `hz(_ ref: Double, offsetCents: Double) -> Double` = `ref × exp2(cents
+        / 1200)`.
+*   **Why**: the author's decision (option A). The core needs `log2` and
+    `exp2`, and Swift's standard library doesn't provide them.
+
+##### 8. `Sources/TunerCore/Tuning.swift` (Create)
+
+*   **Proposed Changes**:
+    *   `public struct GuitarString: Equatable, Sendable`, with `name` ("E2"
+        and so on), a `label` for display ("Low E", "A", "D", "G", "B",
+        "High E"), and `hz`.
+    *   `public enum Tuning`, with a static `a4 = 440.0` and a static
+        `standard: [GuitarString]`. Each frequency is computed as
+        `a4 × 2^(semitonesFromA4 / 12)`, with semitones −29, −24, −19,
+        −14, −10, −5.
+*   **Why**: the single source of the six targets. Navigation and matching
+    use `standard.count`.
+
+##### 9. `Sources/TunerCore/Constants.swift` (Create)
+
+*   **Proposed Changes**: a public enum `TunerConstants`, with one static
+    `let` per value. Each has a doc comment giving the unit and the
+    milestone that retunes it:
+
+    | Constant | Starting value | Retuned in |
+    |---|---|---|
+    | `windowSeconds` | 2048 / 48000 s | 4 |
+    | `hopSeconds` | 256 / 48000 s | 4 |
+    | `yinThreshold` | 0.15 | 4 |
+    | `octaveCheckMargin` | 0.1 (normalised dip difference) | 4 |
+    | `minHz` / `maxHz` | 65 / 400 Hz | 4 |
+    | `onsetRiseDB` | 6 dB rise in frame loudness vs. the previous 50 ms | 4 |
+    | `silenceDBFS` | −50 dBFS | 4 |
+    | `confidenceFloor` | 0.8 | 4 |
+    | `settleSkipSeconds` | 0.25 | 4 |
+    | `settleSpanSeconds` | 0.5 | 4 |
+    | `holdSeconds` | 1.0 | 4 |
+    | `needleZoneCents` | 50 | 5 |
+    | `limitCents` | 190 (direction, match and "not this string" limit) | 5 |
+    | `inTuneCents` | 3 | 5 |
+    | `analysisQueueDepth` | 16 chunks | 3 |
+
+    Window and hop are stored in seconds and converted to samples for the
+    actual sample rate. They are rounded to whole samples, with the window
+    rounded to an even number.
+*   **Why**: one place to retune values. Tests use these names, never
+    literal numbers.
+
+##### 10. `Sources/TunerCore/RingBuffer.swift` (Create)
+
+*   **Proposed Changes**: internal `struct RingBuffer` with a fixed capacity
+    of `[Float]`.
+    *   `append(contentsOf:)`.
+    *   `count`.
+    *   `copyLatest(_ n: Int, into: inout [Float])`.
+    *   `removeAll()`.
+
+    It never allocates after it is created.
+*   **Why**: the detector accepts chunks of any size and reads overlapping
+    windows. Avoiding allocation keeps analysis time steady.
+
+##### 11. `Sources/TunerCore/YIN.swift` (Create)
+
+*   **Proposed Changes**: internal pure functions working on a window
+    `[Float]`.
+    *   `difference(window, maxLag) -> [Float]`, step 2 of the paper.
+    *   `cumulativeMeanNormalized(diff) -> [Float]`, step 3.
+    *   `firstDip(cmnd, minLag, maxLag, threshold) -> Int?`. It finds the
+        first lag below the threshold, then follows the curve down to that
+        dip's local minimum (step 4).
+    *   `octaveCheck(cmnd, lag, margin) -> Int`. It returns `2 × lag` only
+        if `cmnd[2 × lag] < cmnd[lag] − margin` and `2 × lag ≤ maxLag`.
+        Otherwise it returns `lag`.
+    *   `parabolicLag(diff, lag) -> Double`. A parabola is fitted through
+        the *raw* difference values at lag−1, lag and lag+1 (step 5).
+    *   `analyze(window, sampleRate) -> Frame?`. It combines the steps
+        above and returns `Frame { hz, confidence = 1 − cmnd[lag], lag,
+        octaveCheckFired, rmsDBFS }`.
+*   **Why**: Technical Plan steps 3–5. Separate pure functions let each step
+    be tested on its own.
+
+##### 12. `Sources/TunerCore/Detector.swift` (Create)
+
+*   **Proposed Changes**: `public struct Detector`.
+    *   `init(sampleRate: Double)`.
+    *   `mutating process(chunk: [Float]) -> Reading?`.
+    *   `mutating reset()`.
+
+    Internal state:
+    *   the ring buffer;
+    *   the count of samples since the last hop;
+    *   the sample clock;
+    *   `pluckID`;
+    *   the loudness history for onset detection;
+    *   the settle window, a small array of frame frequencies;
+    *   the last reading and the time it was made, for the hold.
+
+    Logic for each hop, in pseudocode:
+
+    ```text
+    frame = analyze(latest window)
+    if frame.rms rose by onsetRiseDB: pluckID += 1, settleWindow = [], onsetClock = now
+    if frame is nil or rms < silenceDBFS or confidence < confidenceFloor:
+        if now - lastReadingClock < hold: return lastReading   (unchanged)
+        else: return Reading.noSignal
+    phase = (now - onsetClock < settleSkip) ? .rough : .settled
+    if settled: settleWindow.append(frame.hz), keep last settleSpan seconds
+    hz = settled ? median(settleWindow) : frame.hz
+    return Reading(hz, confidence, phase, pluckID, debug)
+    ```
+
+    When several hops finish in one call, only the reading from the last hop
+    is returned.
+*   **Why**: Technical Plan steps 1, 2, 6 and 7. Time is counted in samples,
+    so tests are exact.
+
+##### 13. `Sources/TunerCore/Reading.swift` (Create)
+
+*   **Proposed Changes**:
+    *   `public struct Reading: Equatable, Sendable`, with:
+        *   `hz: Double?`, which is `nil` for no signal;
+        *   `confidence`;
+        *   `phase: Phase` (`.rough`, `.settled`);
+        *   `pluckID: Int`;
+        *   `debug: ReadingDebug` (`lag`, `octaveCheckFired`, `rmsDBFS`).
+    *   A static `noSignal(pluckID:)`.
+*   **Why**: the only value that crosses from analysis to the UI.
+
+##### 14. `Sources/TunerCore/StringMatch.swift` (Create)
+
+*   **Proposed Changes**: `public func matchString(hz: Double, in tuning:
+    [GuitarString] = Tuning.standard, limit: Double = TunerConstants.limitCents)
+    -> (string: GuitarString, cents: Double)?`. It returns the nearest
+    string by absolute cents, or `nil` if that string is more than `limit`
+    away.
+*   **Why**: auto-mode identification (G3).
+
+##### 15. `Sources/TunerCore/Classify.swift` (Create)
+
+*   **Proposed Changes**:
+    *   `public enum Display: Equatable, Sendable`, with these cases:
+        *   `.needle(string, cents, inTune, settled)`;
+        *   `.tuneUp(string)`, `.tuneDown(string)`;
+        *   `.notThisString(expected)`;
+        *   `.unclear`;
+        *   `.waiting`, which shows "play a string";
+        *   `.noSignal`.
+    *   `public func classify(hz: Double, target: GuitarString, settled:
+        Bool) -> Display`, which applies the zones table from the Technical
+        Plan.
+*   **Why**: one shared mapping from pitch to display state, for both modes.
+
+##### 16. `Sources/TunerCore/TunerState.swift` (Create)
+
+*   **Proposed Changes**:
+    *   `public struct TunerState: Equatable`, with `mode`, `listening` and
+        `display`.
+    *   `public enum Mode`, with `auto(locked: Lock?)` and `guided(index:
+        Int)`.
+    *   `public struct Lock`, with `string` and `pluckID`.
+    *   `public enum Listening`, with `permissionUnknown`, `listening`,
+        `paused` and `permissionDenied`.
+    *   `public enum Event`, with the event list from the Technical Plan.
+    *   `public enum Effect`, with `startAudio`, `stopAudio`,
+        `resetDetector`, `requestPermission` and `openSettings`.
+    *   `TunerState.initial`, which is `auto(locked: nil)`,
+        `permissionUnknown` and `.waiting`.
+*   **Why**: plain values that `reduce` works on and SwiftUI draws.
+
+##### 17. `Sources/TunerCore/Reduce.swift` (Create)
+
+*   **Proposed Changes**: `public func reduce(_ state: TunerState, _ event:
+    Event) -> (TunerState, [Effect])`. It implements these rules from the
+    Technical Plan:
+    *   the per-pluck lock;
+    *   `toggleGuided`;
+    *   no wrap-around;
+    *   swiping left on high E returns to auto mode;
+    *   swipes and taps are ignored in auto mode;
+    *   pause and resume;
+    *   permission.
+
+    Two additions:
+    *   On launch, `TunerModel` sends `.appLaunched`. That returns
+        `requestPermission` if the permission is unknown, or `startAudio`
+        if it has been granted.
+    *   A reading of `noSignal` releases the auto-mode lock and shows
+        `.waiting` if nothing was locked, or `.noSignal` if a lock was
+        released.
+*   **Why**: all interaction logic in one tested function (G7).
+
+##### 18. `Sources/TunerCore/SystemEvents.swift` (Create)
+
+*   **Proposed Changes**: plain enums mirroring the iOS values, with no
+    Apple types:
+    *   `InterruptionKind` (`began`, `ended`);
+    *   `RouteChangeReason`, with the cases the app reacts to and `other`.
+
+    Two functions:
+    *   `public func event(forInterruption:shouldResume:) -> Event`;
+    *   `public func event(forRouteChange:newSampleRate:oldSampleRate:)
+        -> Event?`. It returns `sampleRateChanged` only if the rate really
+        changed.
+*   **Why**: keeps the decision logic for system notifications testable on
+    Linux (Technical Plan, iOS layer).
+
+##### 19. `Sources/TunerCore/Expiry.swift` (Create)
+
+*   **Proposed Changes**: `public func daysRemaining(expirationEpochSeconds:
+    Double, nowEpochSeconds: Double) -> Int`. It is rounded down and never
+    below 0.
+*   **Why**: G8. Times are passed as seconds since 1970 because `Date` is a
+    Foundation type.
+
+#### Test support and tools
+
+##### 20. `Sources/TunerTestSupport/WAV.swift` (Create)
+
+*   **Proposed Changes**: imports Foundation.
+    *   `readWAV(url) throws -> (samples: [Float], sampleRate: Double)`. It
+        reads RIFF/WAVE with PCM16, float32 and WAVE_FORMAT_EXTENSIBLE, and
+        takes channel 0 if there are several. Unknown chunks are skipped.
+    *   `writeWAV(url, samples, sampleRate)`, writing mono float32.
+*   **Why**: fixtures and generated tones are WAV files, and AVAudioFile
+    doesn't exist on Linux.
+
+##### 21. `Sources/TunerTestSupport/SignalGenerator.swift` (Create)
+
+*   **Proposed Changes**: `struct Pluck` describes a test signal:
+    *   `f0`, `sampleRate`, `duration`;
+    *   `harmonicLevelsDB: [Double]`, where index 0 is the fundamental and a
+        value of −∞ leaves it out;
+    *   `inharmonicityB`;
+    *   `decaySeconds`;
+    *   `attackGlideCents` and `attackGlideSeconds`;
+    *   `noiseDBFS`;
+    *   `background: [(f0, levelDB)]`, for strings ringing along quietly;
+    *   `seed`.
+
+    `func render(_ pluck: Pluck) -> [Float]`. A preset
+    `Pluck.phoneLike(f0:)` gives a fundamental 15 dB below harmonics 2 and
+    3, B = 5e-5, 2 s decay, and +5 cents over 0.3 s of glide.
+
+    `func sine(f0, sampleRate, duration) -> [Float]`.
+*   **Why**: the kind-A signals behind suites G3, G4, G5 and the lock suite.
+
+##### 22. `Sources/TunerTestSupport/SeededRandom.swift` (Create)
+
+*   **Proposed Changes**: `struct SplitMix64: RandomNumberGenerator`, with a
+    `seed` property.
+*   **Why**: random chunk sizes and noise that repeat exactly. A failing
+    test prints its seed.
+
+##### 23. `Sources/TunerTestSupport/Fixtures.swift` (Create)
+
+*   **Proposed Changes**: imports Foundation.
+    *   `struct Sidecar: Codable`. Schema version 1, with fields:
+        *   `kind` (A, B or C);
+        *   `mode`;
+        *   `expectedString?`;
+        *   `pluckedString?`;
+        *   `trueHz?`;
+        *   `condition`: in tune, sharp, flat, badly detuned, wrong string,
+            or silence;
+        *   `device`, `iosVersion`;
+        *   `sampleRate`, `route`;
+        *   `sessionCategory`, `sessionMode`;
+        *   `appBuild`;
+        *   `notes`.
+    *   `func loadFixtures(kind:) -> [(wav: URL, sidecar: Sidecar)]`. It
+        finds `Fixtures/` from `#filePath` and returns an empty list if the
+        folder has no files.
+    *   `struct OracleResult`, read from `Fixtures/oracle/<name>.aubio.txt`.
+        It holds the header (aubio version and flags) and the frames (time
+        and Hz), with zero-Hz frames dropped.
+*   **Why**: one loader for every fixture test. Empty folders make fixture
+    tests skip in milestone 2 instead of failing.
+
+##### 24. `Sources/tuner-synth/main.swift` (Create)
+
+*   **Proposed Changes**: a command-line tool, using `CommandLine.arguments`
+    with no argument-parsing dependency.
+    *   `tuner-synth tones <outdir>` writes 12 WAVs: a sine and a
+        `Pluck.phoneLike` tone for each of the six exact targets, 4 s each,
+        at 48 kHz.
+    *   `tuner-synth pluck --f0 <hz> [--fund-db <db>] [--out <file>]` writes a
+        single custom signal.
+*   **Why**: G2's playback tones, made on the VM and played with `afplay` on
+    the Mac. Also used to debug detector behaviour.
+
+##### 25. `Sources/tuner-trace/main.swift` (Create)
+
+*   **Proposed Changes**: `tuner-trace <file.wav> [--chunk N]`. It runs the
+    `Detector` over the file and prints one tab-separated line per reading:
+    time, Hz, cents, nearest string, confidence, phase, pluckID, lag,
+    octave-check flag, and RMS. At the end it runs `reduce` in auto mode and
+    prints the final `Display`.
+*   **Why**: replays phone recordings on Linux. The fields match the debug
+    overlay.
+
+#### Tests (`Tests/TunerCoreTests/`)
+
+All tests use swift-testing (`@Test`, `#expect`). Expected values come from
+`TunerConstants` and `Tuning.standard`, never from literal numbers.
+
+##### 26. `MathTests.swift` (Create)
+
+*   **Proposed Changes**:
+    *   `cents` of an octave is exactly 1200 (within 1e-9).
+    *   `hz(cents(x))` gives back x.
+    *   Known values: A4 ↔ E4 is −500 cents.
+*   **Why**: every reading depends on these.
+
+##### 27. `TuningTests.swift` (Create)
+
+*   **Proposed Changes**: the six frequencies match the table in Goals to
+    within 0.0001 Hz. Adjacent gaps are 500, 500, 500, 400 and 500 cents.
+*   **Why**: guards the targets and the gap assumptions behind
+    `limitCents`.
+
+##### 28. `ConstantsTests.swift` (Create)
+
+*   **Proposed Changes**:
+    *   `limitCents < 200`.
+    *   `needleZoneCents < limitCents`.
+    *   `inTuneCents < needleZoneCents`.
+    *   `minHz` sits more than `limitCents` below E2.
+    *   `maxHz` sits more than `limitCents` above E4.
+*   **Why**: the relationships the design depends on stay true after
+    retuning.
+
+##### 29. `YINTests.swift` (Create)
+
+*   **Proposed Changes**:
+    *   Clean sines at each target: `analyze` is within 0.1 cents.
+    *   The parabola beats whole-lag precision on E4.
+    *   `firstDip` returns nil on white noise.
+    *   `octaveCheck` keeps the lag for a clean E4 sine and for a full
+        harmonic E2. It doubles the lag for an E2 with its fundamental and
+        odd harmonics removed.
+*   **Why**: unit coverage for each step, including both directions of the
+    octave check.
+
+##### 30. `DetectorTests.swift` (Create)
+
+*   **Proposed Changes**:
+    *   The same signal gives the same settled reading within 0.1 cents:
+        *   at 44.1 and 48 kHz;
+        *   with chunk sizes 1, 64, 4800 and seeded random sizes;
+        *   at −40 and −6 dBFS.
+    *   Onset raises `pluckID` once per pluck.
+    *   `.rough` before `settleSkip`, `.settled` after.
+    *   The hold lasts exactly `holdSeconds` of samples, then `noSignal`.
+    *   Resampling a `phoneLike` signal by the ratio for +2.00 cents raises
+        the reading by 2.00 ± 0.05 cents.
+    *   A release build processes 10 s of 48 kHz audio in under 1 s. This
+        test is tagged `.performance` and run with `-c release`.
+*   **Why**: the tests that need no correct answer, plus the timing check.
+
+##### 31. `IdentificationTests.swift` (Create)
+
+*   **Proposed Changes**: suite G3. For each string, offsets from
+    −(limit−10) to +(limit−10) in 10-cent steps, using `Pluck.phoneLike`.
+    `matchString` on the settled reading returns that string, and the cents
+    are within 0.5 of the offset.
+*   **Why**: G3.
+
+##### 32. `OctaveErrorTests.swift` (Create)
+
+*   **Proposed Changes**: suite G4. For each string, with the fundamental at
+    −20 dB and with it missing, the settled reading is either the right
+    string or `.unclear`/`.noSignal`. It is never `.needle` on another
+    string. The specific pairs E2→E4, E2→B3 and A2→E4 are named tests.
+*   **Why**: G4, the main risk in auto mode.
+
+##### 33. `GuidedWrongStringTests.swift` (Create)
+
+*   **Proposed Changes**: suite G5. For all 36 (expected, plucked) pairs with
+    expected ≠ plucked, running guided mode through `reduce` never gives
+    `.needle`, `.tuneUp` or `.tuneDown`. It always gives `.notThisString`
+    (or `.noSignal`).
+*   **Why**: G5.
+
+##### 34. `LockTests.swift` (Create)
+
+*   **Proposed Changes**:
+    *   A low E pluck with high E and B ringing at −25 dB keeps the E2 lock
+        for the whole note.
+    *   A new pluck on A moves the lock.
+    *   Silence releases it.
+    *   A lock stays put while the pitch glides 40 cents, as a peg is
+        turned.
+*   **Why**: Q4 on synthetic signals. Real-recording coverage comes in
+    milestone 4.
+
+##### 35. `ClassifyAndMatchTests.swift` (Create)
+
+*   **Proposed Changes**: table-driven tests.
+    *   The boundaries at ±`needleZoneCents`, ±`limitCents` and
+        ±`inTuneCents`.
+    *   The unclear bands: 190–310 cents above each lower string of a
+        500-cent gap, 190–210 above G3, and below or above the range.
+    *   The examples from CUJ 3: G −400 reads "D, tune down" and G +300
+        reads "B, tune up".
+*   **Why**: pins the figures in the Technical Plan.
+
+##### 36. `ReduceTests.swift` (Create)
+
+*   **Proposed Changes**: table-driven tests over (state, event) → (state,
+    effects). They cover:
+    *   launch with permission unknown, granted and denied;
+    *   locking and releasing;
+    *   toggling between modes;
+    *   swipes at both ends;
+    *   swiping left on high E returns to auto mode;
+    *   taps;
+    *   swipes ignored in auto mode;
+    *   interruption with shouldResume true and false;
+    *   background and foreground;
+    *   a sample rate change returns `resetDetector`.
+*   **Why**: every CUJ step is a row in this table.
+
+##### 37. `SystemEventsAndExpiryTests.swift` (Create)
+
+*   **Proposed Changes**:
+    *   The interruption and route-change mapping.
+    *   `daysRemaining` at 0, 1, 6.9, and in the past.
+*   **Why**: the logic of the iOS adapter, tested on Linux.
+
+##### 38. `FixtureTests.swift` (Create)
+
+*   **Proposed Changes**:
+    *   Kind B: right string, settled median within ±1 cent of `trueHz`.
+    *   Kind C:
+        *   in auto mode, the right string and `Display` case;
+        *   recordings labelled "wrong string" give `.notThisString` in
+            guided mode.
+    *   For every fixture with an oracle file: the same octave and the same
+        matched string as aubio, and settled medians within ±2 cents.
+
+    Each test is skipped, with a printed reason, when there are no fixtures.
+*   **Why**: milestone 4. Real recordings, with correct answers from their
+    sidecars.
+
+#### Fixtures and scripts
+
+##### 39. `Fixtures/README.md` (Create)
+
+*   **Proposed Changes**: documents:
+    *   the naming rule (`<string>_<mode>_<condition>_<nn>.wav`, for example
+        `G3_guided_flat_01.wav`);
+    *   the sidecar schema, version 1;
+    *   the three kinds;
+    *   the 50 MB total size limit;
+    *   the steps from phone to VM (AirDrop to the Mac, commit, push, pull);
+    *   how to run `scripts/oracle.sh`.
+
+    The folders `Fixtures/B/`, `Fixtures/C/` and `Fixtures/oracle/` each
+    get a `.gitkeep`.
+*   **Why**: anyone adding recordings follows the same rules.
+
+##### 40. `scripts/` (Create)
+
+*   **Proposed Changes**:
+    *   `test.sh`:
+        *   uses `~/.local/share/swift-6.4.2/usr/bin/swift` on Linux if it
+            exists, otherwise `swift` on `PATH`;
+        *   runs `swift build` and `swift test`, then `swift test -c release
+            --filter performance`;
+        *   exits non-zero on any failure.
+    *   `check-core-imports.sh`: fails if any file in `Sources/TunerCore`
+        has an `import`, except `import Darwin` and `import Glibc` in
+        `Math.swift`.
+    *   `pre-commit`: runs `check-core-imports.sh`, then `test.sh`.
+    *   `install-hooks.sh`: links `pre-commit` into `.git/hooks/`. Run once
+        on each machine.
+    *   `oracle.sh`:
+        *   For each WAV in `Fixtures/B` and `Fixtures/C`, runs
+            `aubiopitch -i <wav> -p yin -u hz -r 0 -B 2048 -H 256 -l 0.15
+            -s -50`.
+        *   Writes `Fixtures/oracle/<name>.aubio.txt` with a header giving
+            the aubio version and these flags.
+        *   Stops if `aubiopitch` isn't installed.
+    *   `tag-device-build.sh`:
+        *   Writes today's tag name (`device-YYYYMMDD`) into
+            `App/FreeAsInGuitar/BuildInfo.swift`.
+        *   Commits it, then creates the git tag.
+        *   The author runs it on the Mac before each install.
+*   **Why**: the same commands on both machines, and the commit-time check
+    from G7.
+
+#### iOS app (`App/`)
+
+The author creates the project once on the Mac. After that, the agent writes
+Swift files into `App/FreeAsInGuitar/`. That folder is a folder-synchronized
+group, so new files need no project-file edits.
+
+##### 41. `App/FreeAsInGuitar.xcodeproj` (Create, author, on the Mac)
+
+*   **Proposed Changes**: in Xcode 27.2:
+    1.  File → New → Project → iOS App, with:
+        *   name `FreeAsInGuitar`;
+        *   interface SwiftUI, language Swift;
+        *   no Core Data and no test target;
+        *   saved in `App/`.
+    2.  Set the deployment target to iOS 17.0.
+    3.  Set the bundle identifier to
+        `io.github.dradamroe.elephant-goldfish-guitar-tuner.dev` and the
+        display name to `FreeAsInGuitar`.
+    4.  Choose the author's Personal Team for signing.
+    5.  In the target's Info tab, add `NSMicrophoneUsageDescription`: "The
+        tuner listens to your guitar through the microphone. Audio never
+        leaves your phone."
+    6.  Add the local package: File → Add Package Dependencies → Add
+        Local… → the repository root. Link the `TunerCore` product only.
+    7.  Keep Xcode's default Swift 6 language mode and default main-actor
+        isolation.
+    8.  Delete the generated `ContentView.swift`.
+*   **Why**: Xcode project files can't be edited safely from Linux. Doing it
+    once by hand, with these exact settings, avoids that.
+
+##### 42. `App/FreeAsInGuitar/FreeAsInGuitarApp.swift` (Create)
+
+*   **Proposed Changes**: the `@main` app.
+    *   Creates the `AudioInput`, the `AnalysisActor` and the `TunerModel`.
+    *   Shows `TunerView`.
+    *   Watches `scenePhase` and sends `backgrounded` or `foregrounded`.
+    *   Sends `.appLaunched` once.
+*   **Why**: the composition root. It contains no logic.
+
+##### 43. `App/FreeAsInGuitar/TunerModel.swift` (Create)
+
+*   **Proposed Changes**: `@MainActor @Observable final class TunerModel`.
+    *   `state: TunerState`.
+    *   `send(_ event: Event)`, which runs `reduce`, stores the state and
+        carries out the effects:
+        *   `startAudio` and `stopAudio` → `AudioInput`;
+        *   `resetDetector` → `await analysis.reset()`;
+        *   `requestPermission` → `AudioInput.requestPermission`, whose
+            result is sent as an event;
+        *   `openSettings` → `UIApplication.openSettingsURLString`.
+    *   Sets `UIApplication.shared.isIdleTimerDisabled` to match
+        `state.listening == .listening`.
+    *   In debug builds, holds the latest `ReadingDebug` and the
+        dropped-chunk count for the overlay.
+*   **Why**: the only bridge between the UI and the core state. It has no
+    branches beyond carrying out effects.
+
+##### 44. `App/FreeAsInGuitar/AudioInput.swift` (Create)
+
+*   **Proposed Changes**: `final class AudioInput: Sendable`. It is
+    `nonisolated` and keeps its internal state behind a lock.
+    *   `requestPermission() async -> Bool`.
+    *   `start() throws`:
+        *   configures the session (`.record`, `.measurement`, no options);
+        *   calls `setPreferredInput` with the built-in mic port;
+        *   activates the session and starts the engine;
+        *   installs the tap with `bufferSize: 1024` (a request only) at the
+            input node's own format.
+    *   `stop()`: removes the tap, stops the engine, deactivates the session.
+    *   `messages: AsyncStream<AudioMessage>`, created with
+        `.bufferingNewest(TunerConstants.analysisQueueDepth)`.
+    *   The tap closure is built in a `nonisolated static func makeTap`. It
+        copies `floatChannelData[0]` for `frameLength` into `[Float]` and
+        yields `.chunk(samples, sampleRate, hostTime)`. If `yield` returns
+        `.dropped`, it adds to a drop counter.
+    *   It observes `AVAudioSession.interruptionNotification` and
+        `routeChangeNotification`. It converts their `userInfo` to
+        `TunerCore.InterruptionKind` / `RouteChangeReason` and calls
+        `event(for…)`, then delivers the `Event` to `TunerModel` on the main
+        actor through a callback.
+*   **Why**: the only file that talks to AVFoundation's session and engine.
+
+##### 45. `App/FreeAsInGuitar/AnalysisActor.swift` (Create)
+
+*   **Proposed Changes**: `actor AnalysisActor`.
+    *   It holds a `Detector`, a capture ring buffer of 5 s, and the current
+        sample rate.
+    *   `run(messages:, deliver: @MainActor (Reading) -> Void)` is a single
+        `for await` loop.
+        *   It recreates the `Detector` when the sample rate of a chunk
+            changes.
+        *   It resets the detector when the drop counter has gone up.
+        *   It appends samples to the capture buffer and processes them.
+    *   Throttling: it keeps the newest reading and delivers at most once
+        every 16 ms. A reading whose `pluckID` differs from the last one
+        delivered goes out straight away.
+    *   `reset()`.
+    *   `captureSnapshot() -> ([Float], Double)`.
+*   **Why**: the author's option B (a dedicated actor), with `AsyncStream`
+    for in-order processing.
+
+##### 46. `App/FreeAsInGuitar/TunerView.swift` (Create)
+
+*   **Proposed Changes**: the root SwiftUI view. It reads
+    `TunerModel.state`, and its subviews are files 47–49. Layout from top to
+    bottom:
+    1.  `StringRow`.
+    2.  `Readout`, which takes most of the height.
+    3.  A bottom bar with the broken-string button on the left and
+        `ExpiryLabel` on the right.
+
+    Behaviour:
+    *   In guided mode only, a `DragGesture(minimumDistance: 40)` on the
+        readout area sends `swipeNext` if the horizontal translation is below
+        −80 pt, or `swipePrevious` if it is above +80 pt.
+    *   In debug builds, `DebugOverlay` sits on top.
+    *   `#Preview`s for every `Display` case in both modes. They are built
+        from fixed `TunerState` values, with no audio.
+*   **Why**: the only screen. Previews cover UI work without running the
+    app.
+
+##### 47. `App/FreeAsInGuitar/StringRow.swift` (Create)
+
+*   **Proposed Changes**: six labels in an `HStack`, using
+    `GuitarString.label`.
+    *   Auto mode: the locked string is highlighted, and the labels are not
+        buttons.
+    *   Guided mode: the current index is highlighted, and each label is a
+        button that sends `tap(i)`.
+    *   Accessibility labels such as "A string, selected".
+*   **Why**: CUJs 2–5.
+
+##### 48. `App/FreeAsInGuitar/Readout.swift` (Create)
+
+*   **Proposed Changes**: one view per `Display` case.
+    *   The needle is a horizontal scale from −50 to +50 cents, with a
+        marker and a numeric value to 1 cent. It turns green when
+        `inTune`, and a rough reading is drawn at reduced opacity.
+    *   "Tune up ↑" and "Tune down ↓" show the string's name.
+    *   The other states: "Not this string", "Unclear — try guided mode",
+        "Play a string", "No signal", "Paused".
+    *   For permission denied: a message and an "Open Settings" button.
+    *   Every state is given as text as well as colour. The accessibility
+        value is something like "G, 4 cents flat".
+*   **Why**: the display states listed in Goals and the Technical Plan.
+
+##### 49. `App/FreeAsInGuitar/ExpiryLabel.swift` (Create)
+
+*   **Proposed Changes**:
+    *   Reads `Bundle.main.url(forResource: "embedded", withExtension:
+        "mobileprovision")`.
+    *   Takes the bytes between `<?xml` and `</plist>` and decodes them with
+        `PropertyListSerialization`.
+    *   Reads `ExpirationDate` and calls `daysRemaining`.
+    *   Shows "Build expires in N days" ("today" when N = 0).
+    *   Shows nothing if any step fails.
+*   **Why**: G8 and CUJ 7.
+
+##### 50. `App/FreeAsInGuitar/DebugOverlay.swift` (Create, `#if DEBUG`)
+
+*   **Proposed Changes**:
+    *   A small monospaced panel showing:
+        *   Hz and cents to 0.1;
+        *   confidence, phase, pluckID;
+        *   mode and lock;
+        *   the rule that fired;
+        *   the octave-check flag;
+        *   dropped chunks;
+        *   sample rate, input port;
+        *   the `BuildInfo.tag`;
+        *   the measured chunk interval.
+    *   A "Capture" button calls `CaptureExporter`.
+*   **Why**: milestone 3 debugging and Q1.
+
+##### 51. `App/FreeAsInGuitar/CaptureExporter.swift` (Create, `#if DEBUG`)
+
+*   **Proposed Changes**:
+    1.  Gets the 5 s snapshot from `AnalysisActor`.
+    2.  Writes it with `AVAudioFile` as mono float32 WAV into a temporary
+        folder.
+    3.  Writes the `Sidecar` JSON. It uses the same field names as
+        `TunerTestSupport.Sidecar`, defined again here because test support
+        isn't linked into the app. The plucked string and condition are left
+        empty.
+    4.  Presents a `ShareLink` or `UIActivityViewController` with both
+        files.
+*   **Why**: the route by which kind B and C recordings reach the VM.
+
+##### 52. `App/FreeAsInGuitar/BuildInfo.swift` (Create; rewritten by `tag-device-build.sh`)
+
+*   **Proposed Changes**: `enum BuildInfo { static let tag = "untagged" }`.
+*   **Why**: the overlay and the sidecar record which build made a reading,
+    with no Xcode build script.
+
+##### 53. `App/FreeAsInGuitar/Assets.xcassets/BrokenString.imageset/` (Create)
+
+*   **Proposed Changes**: `Contents.json` plus `broken-string.svg`. The SVG
+    is a single vertical line with a small gap and two short curled ends,
+    marked as a template image so it takes the button's tint. Vector data is
+    preserved.
+*   **Why**: SF Symbols has no broken-string symbol.
+
+#### Documentation
+
+##### 54. `docs/device-checklist.md` (Create)
+
+*   **Proposed Changes**:
+    *   **First install:** Developer Mode on (which reboots), trust the
+        developer certificate, wireless debugging on, the free account
+        limits, and Xcode 27.2 with iOS 27.2.1.
+    *   **Each tagged install:**
+        *   deny the mic permission, then allow it;
+        *   take a call in the middle of tuning;
+        *   connect and disconnect AirPods;
+        *   send the app to the background and bring it back;
+        *   check that the expiry countdown is shown;
+        *   check that the chunk interval is recorded.
+    *   **G2 procedure:**
+        *   run `tuner-synth tones` on the VM, then `afplay` each file on the
+            Mac at about 30 cm;
+        *   5 trials per tone, recording the settled reading;
+        *   pass at ±2 cents;
+        *   capture each tone as a kind-B fixture.
+    *   **G1 log:** a dated line per tuning over 7 days.
+*   **Why**: the manual checks that replace a Mac-run test target, and the
+    acceptance procedure.
+
+##### 55. `docs/designs/freeasinguitar.md` (Create, at finalisation)
+
+*   **Proposed Changes**: the finalised copy of this design.
+*   **Why**: EGM finalisation step.
+
+##### 56. `concepts_brief.md` (Unchanged)
+
+*   **Why**: kept as the historical input. Where this design reverses it
+    (automatic detection), Alternative A says so.
+
+### Verification Plan
+
+*   **Compilation/Build**:
+    *   `scripts/test.sh` on Linux (Swift 6.4.2) and on the Mac.
+    *   Xcode 27.2: Product → Build for the FreeAsInGuitar scheme, Debug and
+        Release, for "Any iOS Device".
+*   **Unit Tests**: `swift test` (files 26–38) on Linux on every commit,
+    through the pre-commit hook.
+*   **Static Analysis & Linting**:
+    *   `scripts/check-core-imports.sh`.
+    *   Swift 6 strict concurrency (language mode 6) with warnings treated as
+        errors in the package.
+    *   No separate linter for this version.
+*   **Test Coverage Requirement**: no percentage target. Instead:
+    *   every function in `TunerCore` has at least one direct test;
+    *   every CUJ step is a row in `ReduceTests`.
+*   **Performance**: `swift test -c release --filter performance`. 10 s of
+    audio is processed in under 1 s on the VM. The iPhone's chunk interval
+    and dropped-chunk count are read from the debug overlay.
+*   **E2E/Integration**:
+    *   Milestone 3 onward: the device checklist (file 54) for each tagged
+        install.
+    *   Milestone 4: `FixtureTests` with real recordings and aubio reference
+        files.
+    *   Milestone 6: the G2 procedure, then the G1 log.
 
 --------------------------------------------------------------------------------
 
