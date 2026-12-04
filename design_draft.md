@@ -224,6 +224,396 @@ The problem looks simple, but three parts of it are hard:
 *   **Then**: the screen shows "build expires in 1 day". The author reinstalls
     the latest tagged build from Xcode on the Mac, over Wi-Fi.
 
+## Technical Plan (Architecture)
+
+### Components and data flow
+
+The system has two halves:
+
+*   **`TunerCore`** is a Swift package that imports nothing. It is built and
+    tested by the agent on Linux, and also compiled into the iPhone app.
+*   **The iOS layer** connects the microphone and the screen to `TunerCore`.
+    The author builds and runs it on the Mac.
+
+```text
+ iPhone microphone
+       │  AVAudioEngine input node, tap callback (AVFoundation's thread)
+       ▼
+ ┌──────────────────────────────┐
+ │ AudioInput  (iOS layer)      │  session setup, permission, interruptions,
+ │  copies each buffer → Chunk  │  route changes; emits Chunk or SystemEvent
+ └──────────────┬───────────────┘
+                │ AsyncStream<AudioMessage>  (in order)
+                ▼
+ ┌──────────────────────────────┐
+ │ AnalysisActor  (iOS layer)   │  owns one TunerCore.Detector and the
+ │  for await msg in stream     │  debug capture ring buffer
+ └──────────────┬───────────────┘
+                │ Reading?   (hop rate, about every 5 ms of audio)
+                ▼
+ ┌──────────────────────────────┐        ┌──────────────────────────────┐
+ │ TunerModel  (@MainActor)     │ ◄───── │ TunerView  (SwiftUI)         │
+ │  state = reduce(state, ev)   │ events │  string row, readout, swipe, │
+ │  display = classify(...)     │ ─────► │  tap, debug overlay          │
+ └──────────────────────────────┘ state  └──────────────────────────────┘
+
+ TunerCore (pure, Linux-tested): Tuning · Detector · classify · reduce ·
+                                 SystemEvent mapping · Expiry · Constants
+```
+
+Only plain values cross from one box to the next: `[Float]` sample arrays,
+sample rates, `Reading`s, events, and `State`. No Apple types enter
+`TunerCore`.
+
+### TunerCore
+
+#### Tuning
+
+There is one fixed, ordered list of six strings. Each string has a name and a
+target frequency, computed from A4 = 440 Hz in equal temperament: 82.4069,
+110.0000, 146.8324, 195.9977, 246.9417 and 329.6276 Hz. Wrap-around uses
+`count`, so the code never hard-codes the number six.
+
+#### Detector
+
+`Detector` takes audio in and turns it into readings. It is single-threaded
+and only ever used from inside `AnalysisActor`.
+
+*   `init(sampleRate:)`.
+*   `process(chunk: [Float], expected: GuitarString) -> Reading?`.
+*   `reset()`, called on a string change, after an interruption, and on a
+    sample rate change.
+
+Each call does the following:
+
+1.  **Buffer.** Append the chunk to an internal ring buffer. Chunks of any
+    size work, from 1 sample to 100 ms or more.
+2.  **Analyse.** Each time a full hop of new samples is available, analyse
+    the most recent window plus the largest lag.
+3.  **Check (YIN, full range).** Search lags for 65–400 Hz.
+    *   Compute the YIN difference function, then its cumulative-mean
+        normalised form.
+    *   Take the first lag whose value falls below the YIN threshold.
+    *   If no lag falls below it, the frame has no clear pitch.
+    *   Confidence = 1 − the normalised value at that lag.
+4.  **Measure.** Refine that lag to a fraction of a sample with a parabola
+    through the raw difference values. The YIN paper recommends the raw
+    values, not the normalised ones, which bias the result. Frequency =
+    sample rate ÷ refined lag.
+5.  **Onset and settling.** The detector tracks the loudness (RMS) of each
+    frame.
+    *   A rise of more than the onset threshold marks a new pluck. It clears
+        the settle window.
+    *   Readings from the first `settleSkip` (250 ms) after a pluck are
+        marked *rough*.
+    *   From then on, the detector collects frame frequencies for
+        `settleSpan` (500 ms). Their median is reported as the *settled*
+        reading, and it updates as new frames arrive.
+6.  **Silence and hold.** When loudness drops below the silence threshold, or
+    confidence drops below the confidence floor, the detector keeps reporting
+    the last reading for `holdTime` (1.0 s). After that it reports no signal.
+    Time is counted in samples, not wall-clock time, so tests always give the
+    same result.
+
+The `expected` string isn't used to find the pitch. That always searches the
+full range, which is the "check first" rule. It is passed in only so the
+detector can reset its settle window when the expected string changes.
+
+`Reading` holds:
+
+*   `hz: Double`;
+*   `confidence: Double`;
+*   `phase: rough | settled`;
+*   `debug`: the candidate lag, the threshold crossing, and the frame
+    loudness, shown in the overlay and in `tuner-trace`.
+
+The detector returns `nil` when no hop finished during this call.
+
+#### classify
+
+`classify(reading: Reading?, target: GuitarString) -> Display` is a pure
+function. It computes `cents = 1200 × log2(hz / target.hz)`, then:
+
+| Condition | Display |
+|---|---|
+| no reading, or no signal | `.noSignal` |
+| \|cents\| ≤ needle zone (±50) | `.needle(cents, inTune: \|cents\| ≤ inTuneTolerance, settled:)` |
+| needle zone < \|cents\| ≤ direction limit (±200) | `.tuneUp` if flat, `.tuneDown` if sharp |
+| \|cents\| > direction limit | `.notThisString` |
+
+The direction limit is also the "not this string" limit. They are one
+constant, and it must stay below 200 cents. The closest pair of adjacent
+strings, G3 and B3, is 400 cents apart. A limit at or above half that gap
+would let a wrong string's pitch count as "tune up" or "tune down" on the
+expected one.
+
+#### reduce
+
+`reduce(State, Event) -> State` is a pure function.
+
+*   `State`:
+    *   `stringIndex: Int`;
+    *   `listening: listening | paused | permissionDenied |
+        permissionUnknown`;
+    *   `display: Display`.
+*   `Event`:
+    *   `swipeNext`, `swipePrevious`, `tap(index)`;
+    *   `reading(Reading?)`;
+    *   `permissionGranted`, `permissionDenied`;
+    *   `interruptionBegan`, `interruptionEnded(shouldResume)`;
+    *   `backgrounded`, `foregrounded`;
+    *   `sampleRateChanged(Double)`.
+
+Rules:
+
+*   Swipes and taps change `stringIndex` (wrapping with modulo) and set
+    `display` to `.noSignal`, so no stale reading from the previous string is
+    shown.
+*   `reading` events update `display` through `classify`. They are ignored
+    while not listening.
+*   Interruption and backgrounding set `listening = .paused`. Resuming sets
+    `.listening` and clears the display.
+*   Each state change that needs the audio side to act comes with an effect:
+    `startAudio`, `stopAudio`, `resetDetector`, or `openSettings`.
+    `TunerModel` carries the effects out. So `reduce` returns
+    `(State, [Effect])`.
+
+#### SystemEvent mapping
+
+There are two pure functions:
+
+*   one turns the fields of an interruption notification (began or ended,
+    plus the should-resume option) into an `Event`;
+*   one turns a route-change reason plus the new sample rate into an `Event`.
+
+The iOS layer pulls the raw values out of `Notification.userInfo` and passes
+them in as plain enums and numbers. The decision logic lives in the core and
+is tested on Linux.
+
+#### Expiry
+
+`daysRemaining(expiration:now:) -> Int` is a pure function. The iOS layer
+gets the expiration date from the provisioning profile embedded in the app
+bundle (`embedded.mobileprovision`). That file is a signed container with a
+plain-text property list inside. The layer takes the text between `<?xml`
+and `</plist>`, parses it, and reads `ExpirationDate`. This gives the real
+signing expiry. It needs no build script and no change to the Xcode project.
+If the file is missing or can't be read, the countdown is hidden.
+
+#### Constants
+
+One file holds every tunable value, with its unit, a comment, and the
+milestone that retunes it:
+
+*   window: 2048 samples at 48 kHz, scaled for other sample rates;
+*   hop: 256;
+*   YIN threshold: 0.15;
+*   check range: 65–400 Hz;
+*   onset threshold;
+*   silence threshold;
+*   confidence floor;
+*   `settleSkip`: 250 ms;
+*   `settleSpan`: 500 ms;
+*   `holdTime`: 1.0 s;
+*   needle zone: ±50 cents;
+*   direction limit: ±200 cents, with a check that it stays below 200;
+*   in-tune tolerance: ±3 cents.
+
+Tests refer to these by name, never by number.
+
+### iOS layer
+
+#### AudioInput
+
+AudioInput owns the `AVAudioEngine` and the audio session.
+
+*   **Session:** category `.record`, mode `.measurement`, no Bluetooth
+    options. It asks for the built-in microphone as the preferred input.
+*   **Permission:** `AVAudioApplication.requestRecordPermission`. The result
+    becomes `permissionGranted` or `permissionDenied`.
+*   **Tap:** `installTap` on the input node, at the node's own format. The tap
+    closure is created in a `nonisolated` function. Swift 6 can crash at run
+    time if a main-actor closure runs on AVFoundation's thread. The closure:
+    *   copies channel 0 into a new `[Float]`;
+    *   sends `.chunk(samples, sampleRate)` into an
+        `AsyncStream<AudioMessage>.Continuation`.
+
+    The closure does no analysis. It doesn't touch the detector or wait on
+    anything.
+*   **Notifications:** it observes `interruptionNotification`,
+    `routeChangeNotification`, and the app's lifecycle. It sends their raw
+    values through the core's SystemEvent mapping, then on to `TunerModel`.
+*   **Commands:** `start()` and `stop()`, called by `TunerModel` when it
+    carries out the `startAudio` and `stopAudio` effects. `stop()` removes the
+    tap and stops the engine. The app stops listening in the background.
+
+#### AudioMessage stream: why the order is guaranteed
+
+`AsyncStream` delivers items in the order they were sent, and the actor reads
+them in a single `for await` loop. So chunks are processed one at a time, in
+order. This avoids the problem of creating a new `Task` per chunk, where
+chunks could reach the actor out of order.
+
+The buffering policy is `.bufferingNewest(16)`. If analysis falls behind by
+more than 16 chunks, the oldest chunks are dropped instead of memory growing
+without limit. Each drop is counted and shown in the debug overlay. A drop
+also resets the detector, because a gap in the audio would corrupt its
+window.
+
+#### AnalysisActor
+
+AnalysisActor owns:
+
+*   one `Detector`, recreated when the sample rate changes;
+*   the expected string, set by `TunerModel`;
+*   a capture ring buffer holding the last 5 s of raw samples.
+
+Its single loop:
+
+1.  Read the next `AudioMessage`.
+2.  Append the samples to the capture ring buffer.
+3.  Call `detector.process`.
+4.  If a `Reading` came back, send it to `TunerModel` on the main actor.
+
+To keep the main thread free, readings are sent at most once per screen frame
+(about 60 per second). Only the newest reading in each frame is kept.
+
+It also handles three commands:
+
+*   `setExpected(_:)`, which also resets the detector;
+*   `reset()`;
+*   `capture() -> CaptureFile`, which writes the ring buffer to a WAV file.
+
+#### TunerModel
+
+TunerModel is a `@MainActor @Observable` class. It holds `State`. For each
+event it:
+
+1.  runs `reduce`;
+2.  stores the new state;
+3.  carries out the returned effects, by calling `AudioInput`,
+    `AnalysisActor`, or opening Settings.
+
+It holds no decision logic of its own.
+
+#### TunerView
+
+TunerView is one SwiftUI screen, with no navigation stack.
+
+*   **Top:** a row of six string buttons. The current string is highlighted.
+    Tapping a button sends `tap(index)`.
+*   **Middle:** the readout for the current `Display`:
+    *   needle with cents and an in-tune mark;
+    *   "tune up" or "tune down";
+    *   "not this string";
+    *   "no signal";
+    *   "paused";
+    *   for denied permission, a message and an "Open Settings" button.
+*   **Swipes:** a horizontal drag across the middle area sends `swipeNext`
+    (left) or `swipePrevious` (right). The drag must be longer than a
+    minimum distance, and it stays clear of the screen edges and the home
+    indicator.
+*   **Screen awake:** `isIdleTimerDisabled = true` while listening.
+*   **Bottom:** the expiry line, for example "build expires in 3 days".
+*   **VoiceOver:** labels on the string buttons and the readout. For example:
+    "A string, 4 cents flat".
+
+#### Debug overlay and capture (debug builds only)
+
+*   **Overlay:** Hz and cents to 0.1, plus confidence and phase. It also
+    shows which `classify` rule fired, the dropped-chunk count, the sample
+    rate, the input port, the build tag, and the `installTap` chunk interval
+    (open question Q1).
+*   **Capture button:**
+    1.  Writes the last 5 s as a mono float32 WAV at the device's sample
+        rate.
+    2.  Writes a JSON sidecar file. It records the schema version, the
+        expected string, the device model, the iOS version, the sample rate,
+        the route, the session category and mode, and the app commit.
+    3.  Opens the share sheet, so the files can go to the Mac by AirDrop.
+
+    The plucked string and the condition label (in tune, sharp, flat, wrong
+    string) are filled into the sidecar afterwards, on the Mac or the VM.
+
+### Developer tooling (Linux)
+
+*   **`TunerTestSupport`**, a library used only by tests and tools. It
+    contains:
+    *   a WAV reader and writer (PCM16, float32, and the extensible format
+        AVAudioFile writes);
+    *   a signal generator: harmonics with chosen levels, a missing
+        fundamental, slightly sharp overtones, decay, attack glide, and seeded
+        noise;
+    *   a seeded random number generator.
+*   **`tuner-synth`** writes test-tone and synthetic WAVs. It also writes the
+    tones the Mac plays for goal G2.
+*   **`tuner-trace`** prints one line per analysis frame for a WAV file, with
+    the same fields as the debug overlay. This lets a phone recording be
+    replayed and debugged on Linux.
+*   **`scripts/oracle.sh`** runs `aubiopitch` with pinned flags. It writes
+    the reference files to `Fixtures/oracle/`, each with a header giving the
+    aubio version and flags. Tests only read these files and never run
+    aubio.
+*   **`scripts/test.sh`** runs `swift build` and `swift test` with the Swift
+    6.4.2 toolchain installed at `~/.local/share/swift-6.4.2`, or with `swift`
+    on the Mac.
+*   **A pre-commit hook** runs `scripts/test.sh` and blocks Apple-only and
+    Foundation imports in `Sources/TunerCore`.
+
+### Test strategy
+
+Test files come in three kinds, by where their correct answer comes from:
+
+| Kind | Source | Correct answer | Pass rule |
+|---|---|---|---|
+| A | Synthetic, generated in tests | Exact frequency | within ±0.5 cents |
+| B | Generated tones recorded on the iPhone | Frequency the tone was generated at | within ±1 cent |
+| C | Real plucks recorded on the iPhone | Category label in the sidecar | correct `Display` case |
+
+Further tests need no correct answer:
+
+*   Resample a recording by an exact ratio: the reading shifts by exactly
+    that many cents.
+*   The result is the same at 44.1 and 48 kHz.
+*   The result is the same with random chunk sizes, using a seeded generator
+    and printing the seed if a test fails.
+*   The result is the same at any loudness.
+
+The 36-pair wrong-string suite checks that no wrong string ever reaches
+`.needle`. It is written before the detector. `reduce`, `classify`, the
+SystemEvent mapping, and `daysRemaining` have table-driven tests. The aubio
+reference files are compared per recording, using the settled median. The two
+must agree on the octave and on the `Display` case, and their medians must be
+within ±2 cents.
+
+## Non-Functional Requirements
+
+*   **Privacy:**
+    *   No network access, no analytics, no accounts.
+    *   Audio is processed in memory and thrown away. The exception is a
+        debug capture, which the author starts by hand.
+    *   On the App Store, the privacy label would be "Data Not Collected".
+*   **Performance:**
+    *   YIN costs about 1–3 million multiply-adds per hop. At a hop of about
+        5 ms, that is well within one iPhone core in a release build.
+    *   Debug builds of Swift can be 10–50 times slower, so detector timing is
+        checked with `swift test -c release` on Linux and with a release build
+        on the phone.
+    *   Dropped chunks show up in the overlay.
+*   **Battery:** the engine stops in the background and during interruptions.
+    It also stops when permission is denied.
+*   **Latency:**
+    *   A rough reading appears after the first hop with a clear pitch.
+    *   A settled reading appears about 750 ms after a pluck, with the
+        starting constants.
+    *   Both are measured in milestone 3 and tuned in milestone 4.
+*   **Accessibility:** VoiceOver labels on the string buttons and the
+    readout. The display states are also given in text, not only by colour.
+*   **Rollout and rollback:**
+    *   Only tagged commits (`device-YYYYMMDD`) are installed on the phone.
+    *   Rolling back means rebuilding an earlier tag in Xcode.
+    *   No data is saved, so there is nothing to migrate.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
