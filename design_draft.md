@@ -1,7 +1,7 @@
 # FreeAsInGuitar: a minimal iPhone guitar tuner
 
 *   **Author:** Adam Roe
-*   **Status:** Draft
+*   **Status:** Proposed
 *   **Date:** 2026-12-04
 
 --------------------------------------------------------------------------------
@@ -1836,13 +1836,13 @@ group, so new files need no project-file edits.
         *   Link `TunerCore` to the app target.
         *   Link `TunerCore` and `TunerTestSupport` to `FreeAsInGuitarTests`.
         *   Link nothing to `FreeAsInGuitarUITests`.
-    6a. Add the folder `App/FreeAsInGuitarTestAudio/` to the app target as a
+    7.  Add the folder `App/FreeAsInGuitarTestAudio/` to the app target as a
         folder reference ("Create folder references"). Its WAVs then ship in
         the app bundle, where the file source and the UI tests find them.
         This is under 3 MB, and only debug builds read it.
-    7.  Keep Xcode's default Swift 6 language mode and default main-actor
+    8.  Keep Xcode's default Swift 6 language mode and default main-actor
         isolation.
-    8.  Delete the generated `ContentView.swift` and the placeholder test
+    9.  Delete the generated `ContentView.swift` and the placeholder test
         files. The agent writes their replacements.
 *   **Why**: Xcode project files can't be edited safely from Linux. Doing it
     once by hand, with these exact settings, avoids that.
