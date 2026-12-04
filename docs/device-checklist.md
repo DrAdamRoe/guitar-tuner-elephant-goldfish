@@ -52,16 +52,31 @@ already exists, because the agent has written the Swift files into it.
 - [ ] Wireless debugging on, if wanted.
 - [ ] Free account limits: each install lasts 7 days.
 
-## Milestone 3: speed check (once)
+## Milestone 3: speed check (once per difference method)
 
-In the Debug build on the phone, let one string ring for 30 s. Pass if:
+The detector can compute its difference function two ways: `fft` (the
+default) and `direct` (the original sum, about 3 times the work). The
+overlay's "Method" button switches between them. Run the check once with
+each.
+
+On the Mac first: `swift run -c release tuner-trace --bench` prints both
+timings for 10 s of audio. Note them here.
+
+| Machine | fft | direct |
+|---|---|---|
+| Linux VM (e2-medium) | 0.22 s | 0.73 s |
+| Mac | | |
+
+Then in the Debug build on the phone, for each method, let one string ring
+for 30 s. Pass if:
 
 - [ ] the overlay's dropped chunks stay at 0;
 - [ ] the chunk interval stays within ±10 % of its median;
 - [ ] the Xcode build log shows `-O` on `TunerCore`'s compile line.
 
-This confirms `TunerCore` is optimised in Debug. If it fails, switch to
-Alternative 30 of the design doc.
+This confirms `TunerCore` is optimised in Debug. If it fails with both
+methods, switch to Alternative 30 of the design doc. If both pass, decide
+whether to keep both methods or only one (see the design doc, entry 81).
 
 Also for milestone 3: the minimal screen shows Hz, cents and the nearest
 string; the overlay updates; "Capture" opens the share sheet with a WAV and

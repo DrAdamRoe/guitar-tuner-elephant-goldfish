@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Writes the UI-test and stream-test clips (design doc, entry 24) into
-# App/FreeAsInGuitarTestAudio/, then fails if the folder is 3 MB or more.
+# App/FreeAsInGuitarTestAudio/, then fails if the folder is 10 MB or more.
 # Run it whenever a clip in entry 24's table changes, and commit the output.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -10,7 +10,7 @@ out=App/FreeAsInGuitarTestAudio
 mkdir -p "$out"
 "$SWIFT" run -c release tuner-synth ui-audio "$out/"
 
-limit=3000000
+limit=10000000
 bytes=$(find "$out" -type f -name '*.wav' -exec cat {} + | wc -c)
 echo "$out: $bytes bytes"
 if [ "$bytes" -ge "$limit" ]; then

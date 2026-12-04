@@ -2983,6 +2983,11 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
         *   the `BuildInfo.tag`;
         *   the measured chunk interval.
     *   A "Capture" button calls `CaptureExporter`.
+    *   A "Method" button switches the detector's `DifferenceMethod`
+        between `fft` and `direct` (`TunerModel.toggleDifferenceMethod`,
+        then `AnalysisActor.setDifferenceMethod`, which makes a new
+        detector keeping the pluck IDs). Added in milestone 3 for the
+        speed check. The capture note records the method too.
 *   **Why**: milestone 3 debugging and Q1.
 
 ##### 53. `App/FreeAsInGuitar/CaptureExporter.swift` (Create, `#if DEBUG`)
@@ -3018,9 +3023,9 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
 
 ##### 56. `App/FreeAsInGuitarTestAudio/` (Create, generated)
 
-*   **Proposed Changes**: the 16-bit PCM WAVs in the clip table of entry
+*   **Proposed Changes**: the float32 WAVs in the clip table of entry
     24, written by `scripts/make-test-audio.sh`. Milestone 3 needs only
-    `stream-test`, but the script writes all six (2.93 MB), so all are
+    `stream-test`, but the script writes all six (5.86 MB), so all are
     committed then. They are committed, never
     edited by hand, and excluded from Release builds.
 *   **Why**: the UI tests launch the app, which can only read audio from
@@ -3109,7 +3114,9 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
         limits. Installing and trusting the build may need Wi-Fi. Check that the phone still runs iOS 27.2.1 and the Mac
         Xcode 27.2 (see "Linux → Mac → iPhone workflow"); if either has
         changed, check that Xcode supports the phone's iOS first.
-    *   **Milestone 3, speed check, once:** in the Debug build on the
+    *   **Milestone 3, speed check, once per difference method** (the
+        overlay's "Method" button switches between `fft` and `direct`;
+        added in milestone 2, see entry 81): in the Debug build on the
         phone, let one string ring for 30 s. Pass if:
         *   the overlay's dropped chunks stay at 0;
         *   the chunk interval stays within ±10 % of its median;

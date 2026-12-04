@@ -77,6 +77,7 @@
         "sampleRate": sampleRate,
         "route": route,
         "build": BuildInfo.tag,
+        "differenceMethod": model.differenceMethod.rawValue,
       ]
     }
 

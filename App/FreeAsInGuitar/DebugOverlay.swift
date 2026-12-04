@@ -15,6 +15,9 @@
           Button("Capture") {
             Task { exportError = await CaptureExporter.export(model: model) }
           }
+          Button("Method: \(model.differenceMethod.rawValue)") {
+            model.toggleDifferenceMethod()
+          }
           if let exportError { Text(exportError).foregroundStyle(.red) }
         }
       }

@@ -17,6 +17,17 @@ import UIKit
   #if DEBUG
     /// The last delivered reading, for the overlay.
     private(set) var lastDelivered: AnalysisActor.Delivered?
+    /// The detector's difference method, switched from the overlay.
+    private(set) var differenceMethod: DifferenceMethod = .fft
+
+    /// Switches between the FFT and direct difference functions, to compare
+    /// their speed during the speed check.
+    func toggleDifferenceMethod() {
+      differenceMethod = differenceMethod == .fft ? .direct : .fft
+      let analysis = self.analysis
+      let method = differenceMethod
+      pendingEffects.append(Task { await analysis.setDifferenceMethod(method) })
+    }
   #endif
 
   init(source: any AudioSource, analysis: AnalysisActor) {
