@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Commit-time check (G7). Target: under one minute on the VM.
+# Runs the core import check, swift-format lint and the fast test tier.
+# Before committing, run: "$SWIFT" format format -i -r Sources Tests Package.swift
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+source scripts/swift-env.sh
+
+scripts/check-core-imports.sh
+"$SWIFT" format lint --strict --recursive Sources Tests Package.swift
+scripts/test.sh
