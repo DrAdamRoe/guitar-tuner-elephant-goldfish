@@ -164,30 +164,50 @@ The problem looks simple, but three parts of it are hard:
     *   Each pluck shows a needle within the needle zone, with an in-tune
         indicator once the reading is within ±3 cents.
     *   Each swipe moves the highlight one string higher.
-    *   A swipe left on high E wraps back to low E, ready for a second pass.
+    *   When high E is tuned, nothing changes on its own. There is no "done"
+        screen and no pass counter. The app stays on high E and keeps
+        listening until the author swipes, taps, or closes it.
 
-### CUJ 3: A badly detuned or new string
+### CUJ 3: Second pass after high E
+
+*   **Given**: the author has just tuned high E on the first pass. Tightening
+    the higher strings has pulled one or more lower strings slightly flat.
+*   **When**: the author swipes left on high E, then steps through the strings
+    again with swipe left.
+*   **Then**:
+    *   The highlight wraps from high E to low E.
+    *   Each reading on the second pass is measured fresh. Nothing from the
+        first pass is carried over or shown.
+    *   A string that was pulled flat shows a needle below zero, or "tune up"
+        if it moved more than the needle zone. A string that held shows the
+        in-tune indicator straight away, and the author can swipe on.
+    *   The author can do a third pass the same way. The app doesn't count
+        passes or behave differently on later ones.
+    *   Swiping right on low E wraps the other way, to high E. This allows
+        stepping backwards through the strings.
+
+### CUJ 4: A badly detuned or new string
 
 *   **Given**: the expected string is about 150 cents flat.
 *   **When**: the author plucks it.
 *   **Then**: the app shows "tune up", not a needle. As the author tightens
     the string into the needle zone, the needle appears.
 
-### CUJ 4: Wrong string plucked
+### CUJ 5: Wrong string plucked
 
 *   **Given**: the app expects low E.
 *   **When**: the author plucks high E (or any other string).
 *   **Then**: the app shows "not this string". It never shows a needle or
     "in tune".
 
-### CUJ 5: Retune one string
+### CUJ 6: Retune one string
 
 *   **Given**: the guitar is tuned and the G string has drifted.
 *   **When**: the author taps G.
 *   **Then**: the highlight jumps to G, and the next reading is measured
     against G3.
 
-### CUJ 6: Interruption
+### CUJ 7: Interruption
 
 *   **Given**: the app is listening.
 *   **When**: a call comes in, or the author leaves the app and comes back.
@@ -197,7 +217,7 @@ The problem looks simple, but three parts of it are hard:
     *   Afterwards listening restarts on the same string, with no stale
         reading shown.
 
-### CUJ 7: Build about to expire
+### CUJ 8: Build about to expire
 
 *   **Given**: the installed build was signed 6 days ago.
 *   **When**: the author opens the app.
