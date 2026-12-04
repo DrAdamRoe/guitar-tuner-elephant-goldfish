@@ -239,6 +239,39 @@ The rest of the design supports that function:
 * recorded fixtures, so detector work rarely needs the phone,
 * a state function that keeps the UI layer thin.
 
+### Author decisions after review (round 1)
+
+* **Findings 1 and 2 accepted.** Detection checks first, then measures. The
+  display has three zones (needle, direction only, not this string) plus a
+  no-signal state. The exact thresholds are still open.
+* **Pitch detector: written from scratch, not taken from a library.** The
+  author may later publish the app on the App Store under a permissive open
+  source licence (for example MIT or Apache-2.0). That rules out GPL code:
+  aubio, TarsosDSP, and anything ported from them. The detector is written
+  from the YIN paper. MIT-licensed code (Beethoven's Swift YIN,
+  sevagh/pitch-detection) may be read for reference, with attribution if
+  any code is adapted.
+* **Answer to "why trust hand-written YIN?"** Use aubio as an outside
+  *test oracle*, never as a dependency. A dev-only script runs Debian's
+  `aubiopitch -p yin` command over the same synthetic and recorded fixtures,
+  and the tests compare our readings with its readings. Running a GPL program
+  as a tool doesn't make our code GPL, because none of its code is linked or
+  shipped. The script and its outputs stay out of the app target.
+* **The Mac can run tests, so add a Mac-run test target for the app layer:**
+  the microphone adapter (permission, interruptions, route changes), plus one
+  end-to-end test that feeds recorded WAV files through the iOS audio path.
+  The detector and state logic stay in the Linux-tested core, so the agent can
+  run those tests itself.
+* **Possible later App Store release.** This isn't a v1 goal, but it shapes
+  some v1 choices:
+  * choose the licence now;
+  * keep third-party code permissively licensed;
+  * fix the bundle ID before the first device install.
+
+  Publishing later needs the paid developer account, App Store privacy labels
+  (the app collects no data), review, and basic accessibility (VoiceOver
+  labels for the string row and readout).
+
 ## Goals vs. Non-Goals
 
 * **In-Scope Goals:**
@@ -263,7 +296,9 @@ The rest of the design supports that function:
     automatically.
   * Bass, 7-string, other instruments, chromatic mode.
   * Saving any state between launches.
-  * TestFlight, App Store, paid developer account, AltStore/SideStore (for v1).
+  * TestFlight, App Store, paid developer account, AltStore/SideStore (for v1;
+    App Store release is a possible later goal, see above).
+  * Any GPL code in the app or ported into it.
   * Android, web, other users.
   * Mac or Simulator readings as evidence of accuracy.
 
@@ -274,10 +309,19 @@ The rest of the design supports that function:
   no demonstrated ±2-cent accuracy at 82 Hz. It would move the most important
   logic into the layer the agent can't test.
 * **Smaller Swift pitch libraries (e.g. Beethoven, Pitchy).** Rejected in
-  review: probably unmaintained and tied to AVFoundation/Accelerate. Fine as
-  reading material for the note and cents math.
-* **aubio (C) or TarsosDSP (Java).** Rejected in review: GPL-3.0 licence and
-  extra bridging work. Fine as reference code to port from.
+  review: probably unmaintained and tied to AVFoundation/Accelerate.
+  Beethoven is MIT-licensed, so it's fine to read its YIN estimator and
+  note/cents math for reference.
+* **sevagh/pitch-detection (C++, MIT, YIN and MPM).** Not used as a
+  dependency: its author supports only Linux, and calling C++ from Swift adds
+  setup. Fine to read for reference.
+* **aubio (C) as a linked dependency via a SwiftPM C target.** Considered
+  after review. It is mature, has three YIN variants, and builds on Linux,
+  macOS and iOS. Rejected by author: it is GPL-3.0, and the author may publish
+  on the App Store under a permissive licence. Its code must not be ported
+  either. It is kept only as an outside test oracle (the `aubiopitch`
+  command, dev-only).
+* **TarsosDSP (Java).** Rejected: GPL-3.0, and a Java library.
 * **Apple SoundAnalysis or AVAudioUnitTimePitch.** Rejected in review: neither
   measures the fundamental frequency.
 * **FFT peak picking or zero-padded FFT.** Rejected in review: can't reach
@@ -323,6 +367,12 @@ The rest of the design supports that function:
   second pass.
 * Installation via Xcode free signing; the old app stays installed until one
   full 7-day cycle passes.
+* Three display zones plus no-signal (thresholds still open).
+* No GPL code; permissive open source licence to be chosen before the first
+  public commit. aubio's command-line tool is used only as a dev-time test
+  oracle.
+* A Mac-run test target covers the iOS audio adapter and an end-to-end WAV
+  test; core tests run on Linux.
 * Accuracy target: ±2 cents, measured after the note settles.
 
 **Suggested milestones:**
@@ -353,3 +403,7 @@ The rest of the design supports that function:
 10. Pinned versions: Swift toolchain, Xcode, minimum iOS (17 suggested), and a
     permanent bundle ID.
 11. Which built-in mic (bottom, front, back), or the system default?
+12. Which licence: MIT or Apache-2.0? (Apache-2.0 adds an explicit patent
+    grant; MIT is shorter.)
+13. How closely must our detector agree with the `aubiopitch` oracle on the
+    fixtures for a test to pass (e.g. ±0.5 cents on settled frames)?
