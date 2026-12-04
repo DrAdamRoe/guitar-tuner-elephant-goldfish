@@ -2572,11 +2572,15 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
             app and a UI test target `FreeAsInGuitarUITests`;
         *   Storage "None".
 
-        Save it into the repository root, with "Create Git repository"
-        unchecked. Close Xcode. In Finder, rename the generated
-        `FreeAsInGuitar/` folder (the one holding the `.xcodeproj`) to
-        `App/`, before the first commit. Reopen
-        `App/FreeAsInGuitar.xcodeproj`.
+        Changed in milestone 3: `App/` already holds the agent's Swift
+        files when the project is created, so save the new project
+        **outside** the repository, with "Create Git repository"
+        unchecked. Close Xcode, then move `FreeAsInGuitar.xcodeproj` to
+        `App/` and the template's `Assets.xcassets` to
+        `App/FreeAsInGuitar/`. Leave the template's Swift files behind
+        (the repository has their replacements; see entries 70 and 71).
+        Open `App/FreeAsInGuitar.xcodeproj`. `docs/device-checklist.md`
+        has the steps.
     2.  Set the deployment target to iOS 17.0.
     3.  Set the bundle identifier to
         `io.github.dradamroe.elephant-goldfish-guitar-tuner.dev` and the
@@ -2670,7 +2674,11 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
         waitForEffects() async` awaits and clears them. Tests call it after
         each `send`, so resets happen at a known point between chunks.
     *   `receive(_ d: Delivered)` sends `.reading(d.reading, epoch:
-        d.epoch)`. In debug builds it also keeps `d` for the overlay.
+        d.epoch)`. In debug builds it also keeps `d` for the overlay. It
+        keeps `lastHz`, the last pitched reading's frequency, for the
+        minimal screen (added in milestone 3).
+    *   `captureSnapshot() async` passes `AnalysisActor`'s snapshot on to
+        `CaptureExporter` (added in milestone 3).
     *   Sets `UIApplication.shared.isIdleTimerDisabled` to match
         `state.listening == .listening`.
 *   **Why**: the only bridge between the UI and the core state. It has no
@@ -2824,6 +2832,8 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
         and can arrive out of order; without this check, an old epoch
         arriving last would make every later reading stale.
     *   `captureSnapshot() -> ([Float], Double)`.
+    *   For tests: `currentEpoch`, `currentPluckID` and
+        `currentDroppedChunks` (added in milestone 3).
 *   **Why**: a dedicated actor (Alternatives 18 and 19 rejected), with
     `AsyncStream` for in-order processing.
 
@@ -2839,10 +2849,15 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
     **Milestone 3 (minimal screen):** `TunerView` is a `VStack` of plain
     `Text`: the nearest string's name, Hz to 0.1, cents to 1, the `Display`
     case's name, and the listening state with its "Open Settings" or
-    resume tap. It has the `DebugOverlay` and the `debugNextAudio` button,
-    but no `StringRow`, `Readout`, `ExpiryLabel`, broken-string button,
-    gestures or previews. Milestone 5 replaces it with the full screen
-    below.
+    resume tap. It has no `StringRow`, `Readout`, `ExpiryLabel`,
+    broken-string button, gestures or previews. Milestone 5 replaces it
+    with the full screen below.
+
+    As built in milestone 3: `TunerView` also takes `lastHz: Double?`
+    (the last pitched reading's frequency, which `TunerState` doesn't
+    hold), and `TunerScreen` adds the `DebugOverlay` and the
+    `debugNextAudio` button. Both need the model, and `TunerView` never
+    touches it.
 
     **Milestone 5 (full screen):** layout from top to bottom:
     1.  `StringRow`.
@@ -2986,8 +3001,10 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
 
 ##### 56. `App/FreeAsInGuitarTestAudio/` (Create, generated)
 
-*   **Proposed Changes**: the float32 WAVs in the clip table of entry 24,
-    written by `scripts/make-test-audio.sh`. They are committed, never
+*   **Proposed Changes**: the 16-bit PCM WAVs in the clip table of entry
+    24, written by `scripts/make-test-audio.sh`. Milestone 3 needs only
+    `stream-test`, but the script writes all six (2.93 MB), so all are
+    committed then. They are committed, never
     edited by hand, and excluded from Release builds.
 *   **Why**: the UI tests launch the app, which can only read audio from
     its bundle, and the stream test plays a real file. The other
