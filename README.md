@@ -9,7 +9,7 @@ A personal iPhone guitar tuner for standard tuning (E2 A2 D3 G3 B3 E4, A4 = 440 
 
 The full design, including goals, the pitch detector and the build plan, is in [docs/designs/freeasinguitar.md](docs/designs/freeasinguitar.md). It is the single source of truth. `design_draft.md` and the `*_report.md` files are the history of the design review and are out of date.
 
-**Status:** milestone 2 of 6 (the pitch detector and state logic, tested on synthetic signals on Linux). There is no iOS app yet.
+**Status:** milestone 3 of 6 (first iPhone build). The app's Swift files, a minimal screen with a debug overlay and capture, and the Simulator integration tests are written but not yet compiled: the Xcode project is created on the Mac (see [docs/device-checklist.md](docs/device-checklist.md)).
 
 ## Repository layout
 

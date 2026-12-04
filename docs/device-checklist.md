@@ -1,0 +1,121 @@
+# Device checklist
+
+The manual Mac and iPhone checks: what the automated tests can't reach (the
+microphone, the audio session, real playing), and the acceptance procedure.
+The design is in [designs/freeasinguitar.md](designs/freeasinguitar.md); the
+workflow is its section "Linux → Mac → iPhone workflow".
+
+## One-time: create the Xcode project (milestone 3)
+
+Follow entry 41 of the design doc, with one change to step 1: `App/`
+already exists, because the agent has written the Swift files into it.
+
+1.  In Xcode 27.2, File → New → Project → iOS App, with the settings in
+    entry 41 step 1, but save it **outside** the repository (for example in
+    `~/tmp/`), with "Create Git repository" unchecked.
+2.  Close Xcode. From the new project folder, move into the repository:
+    *   `FreeAsInGuitar.xcodeproj` → `App/FreeAsInGuitar.xcodeproj`;
+    *   `FreeAsInGuitar/Assets.xcassets` → `App/FreeAsInGuitar/Assets.xcassets`.
+
+    Don't copy the template's `ContentView.swift`, `FreeAsInGuitarApp.swift`
+    or the placeholder test files: the repository has the replacements
+    (`FreeAsInGuitarApp.swift`, `TunerView.swift`, `PipelineTests.swift`).
+    If the template made `FreeAsInGuitarUITests/`, create an empty
+    `App/FreeAsInGuitarUITests/` so the synchronized group finds its folder;
+    the UI tests come in milestone 5.
+3.  Open `App/FreeAsInGuitar.xcodeproj`. The three folders are synchronized
+    groups, so Xcode picks up the files already there.
+4.  Carry on with entry 41 steps 2–9.
+5.  Run `scripts/mac-check.sh`, then commit the project files (entry 69) with
+    `mac-check.log`, and push.
+
+## Mac stage (each change)
+
+- [ ] `scripts/mac-check.sh` passes (package tests, iOS compile, Simulator
+      integration tests); the log is committed and pushed.
+- [ ] From milestone 5, before each tagged install: `scripts/mac-check.sh
+      --ui` passes.
+- [ ] First run only: the log has no duplicate-symbol warnings (`TunerCore`
+      is linked by both the app and the test target). If it has, see entry
+      41 step 6.
+- [ ] From milestone 5: every `#Preview` renders.
+- [ ] Optional: run on the Mac or in the Simulator to check the flow (no
+      readings).
+
+## First install
+
+- [ ] Check that the phone still runs iOS 27.2.1 and the Mac Xcode 27.2. If
+      either changed, check that Xcode supports the phone's iOS first.
+- [ ] Developer Mode on (Settings → Privacy & Security; the phone reboots).
+- [ ] Trust the developer certificate (Settings → General → VPN & Device
+      Management). This may need Wi-Fi.
+- [ ] Wireless debugging on, if wanted.
+- [ ] Free account limits: each install lasts 7 days.
+
+## Milestone 3: speed check (once per difference method)
+
+The detector can compute its difference function two ways: `fft` (the
+default) and `direct` (the original sum, about 3 times the work). The
+overlay's "Method" button switches between them. Run the check once with
+each.
+
+On the Mac first: `swift run -c release tuner-trace --bench` prints both
+timings for 10 s of audio. Note them here.
+
+| Machine | fft | direct |
+|---|---|---|
+| Linux VM (e2-medium) | 0.22 s | 0.73 s |
+| Mac | | |
+
+Then in the Debug build on the phone, for each method, let one string ring
+for 30 s. Pass if:
+
+- [ ] the overlay's dropped chunks stay at 0;
+- [ ] the chunk interval stays within ±10 % of its median;
+- [ ] the Xcode build log shows `-O` on `TunerCore`'s compile line.
+
+This confirms `TunerCore` is optimised in Debug. If it fails with both
+methods, switch to Alternative 30 of the design doc. If both pass, decide
+whether to keep both methods or only one (see the design doc, entry 81).
+
+Also for milestone 3: the minimal screen shows Hz, cents and the nearest
+string; the overlay updates; "Capture" opens the share sheet with a WAV and
+a JSON note. Save a capture into `debug-captures/` and push it, so the agent
+can replay it with `tuner-trace`.
+
+## Each tagged install (a Debug build, run from Xcode)
+
+Run `scripts/tag-device-build.sh` first.
+
+- [ ] Deny the mic permission, then allow it.
+- [ ] Take a call in the middle of tuning, and decline one.
+- [ ] If the app is left on "Paused — tap to resume", a tap resumes it.
+- [ ] Connect and disconnect AirPods and wired headphones; the app keeps
+      listening on the built-in mic afterwards.
+- [ ] Send the app to the background and bring it back.
+- [ ] The expiry countdown is shown (from milestone 5).
+- [ ] Record the overlay's chunk interval in the install notes.
+
+## G2 procedure (accuracy on known tones)
+
+1.  On the VM: `swift run -c release tuner-synth tones <outdir>`. Copy the
+    WAVs to the Mac.
+2.  For each of the six targets, sine and pluck:
+    1.  Play it with `afplay` through the Mac's built-in speakers at 100 %
+        system volume, about 30 cm from the phone.
+    2.  Before its trials, take a debug capture of it and run `tuner-trace
+        --level <target Hz> <capture.wav>` on the VM. At least one of the
+        first three harmonics must be 20 dB or more above the noise floor.
+        A tone that fails is "not tested"; G2 is not passed while any tone
+        is untested.
+    3.  5 trials, recording the last settled reading of each.
+3.  Pass: every recorded reading shows the right string, within ±2 cents.
+
+## G1 log
+
+A dated line per tuning over 7 days, with the result of the 5th-fret unison
+checks (4th fret on G) and the final low E 5th-fret harmonic against open
+high E.
+
+| Date | Unisons | Harmonic check | Notes |
+|---|---|---|---|
