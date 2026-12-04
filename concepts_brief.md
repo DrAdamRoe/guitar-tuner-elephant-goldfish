@@ -501,9 +501,10 @@ to the project file.
 
 ### Open questions for the author
 
-1. **Xcode version and the iPhone's iOS version.** The Mac's Swift is now
-   known: **Apple Swift 6.4.2** (swift-driver 1.168.6, macOS 27.2, arm64).
-   Milestone 1 pins Linux Swift to 6.4.2 (`.swift-version`,
-   `swift-tools-version:6.4`, Swift 6 language mode). Still needed before
-   milestone 3: `xcodebuild -version` and the iPhone's iOS version, to confirm
-   that this Xcode can install to that phone.
+1. **The iPhone's iOS version.** Known so far from the Mac: **Xcode 27.2
+   (build 27B52)** with **Apple Swift 6.4.2** (swift-driver 1.168.6, macOS
+   27.2, arm64). Milestone 1 pins Linux Swift to 6.4.2 (`.swift-version`,
+   `swift-tools-version:6.4`, Swift 6 language mode). Xcode 27.2 is well past
+   the Xcode 16 that folder-synchronized groups need. Still needed before
+   milestone 3: the iPhone's iOS version, to confirm Xcode 27.2 can install to
+   it (Settings → General → About).
