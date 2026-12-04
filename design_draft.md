@@ -37,7 +37,8 @@ The app has one screen and two modes.
 
 In both modes, each reading shows one of these states:
 
-*   a needle with the offset in cents (1/100 of a semitone);
+*   a needle with the offset in cents. 100 cents is one semitone, which is
+    one fret on the guitar, so 300 cents flat means three frets too low;
 *   "tune up" or "tune down";
 *   "no signal".
 
@@ -223,15 +224,22 @@ The problem looks simple, but four parts of it are hard:
 
 ### CUJ 3: Badly out of tune or new string, using guided mode
 
-*   **Given**: a new G string is about 300 cents flat. In auto mode it is
-    closer to D3's target than to G3's, so the app shows "D, tune down" or
+This applies to any string. G is the example.
+
+*   **Given**: a newly fitted G string is still slack, about 400 cents (four
+    frets) flat. That is 155.6 Hz, which is 100 cents above D3's target and
+    400 cents below G3's. So auto mode picks D and shows "D, tune down".
+    Following that would loosen the string even further. This is the failure
+    guided mode exists for. Any string more than about half the gap to its
+    neighbour (190 cents) off target can be shown as the wrong string, or as
     "unclear".
 *   **When**: the author taps the broken-string button.
 *   **Then**:
     *   Guided mode opens on low E. The author swipes left to G, or taps G
         directly.
     *   Plucking the slack G string shows "not this string" until it is within
-        ±200 cents of G3. From there it shows "tune up", then the needle.
+        ±190 cents of G3, about two frets. From there it shows "tune up", then
+        the needle.
     *   The author can finish the guided pass (CUJ 4), or tap the
         broken-string button to return to auto mode straight away.
 
@@ -401,13 +409,35 @@ The detector returns `nil` when no hop finished during this call.
 
 `matchString(hz:) -> (string: GuitarString, cents: Double)?` is a pure
 function. It returns the string whose target is closest in cents. It returns
-`nil` if even the closest string is further than the match limit (±200
+`nil` if even the closest string is further than the match limit (±190
 cents).
 
-Every pitch between E2 and E4 is within 250 cents of some string, because
-adjacent strings are at most 500 cents apart. So `nil` only happens when a
-pitch falls in the middle third of a gap between two strings, or outside the
-guitar's range. That is when the app shows "unclear".
+The distances between adjacent open strings are fixed:
+
+| Pair | Distance |
+|---|---|
+| E2–A2, A2–D3, D3–G3, B3–E4 | 500 cents (five frets) |
+| G3–B3 | 400 cents (four frets) |
+
+So every pitch between E2 and E4 is within 250 cents of some string. With a
+match limit of 190, `nil` ("unclear") happens in three places:
+
+*   in the middle 120 cents of each 500-cent gap, which is 190–310 cents above
+    the lower string;
+*   in the middle 20 cents of the G–B gap, which is 190–210 cents above G3;
+*   below about 74 Hz (more than 190 cents under E2), or above about 368 Hz
+    (more than 190 cents over E4).
+
+Outside those bands, a pitch is always matched to its nearest string. That
+also means a string detuned by more than 190 cents can be matched to its
+*neighbour*. Two examples:
+
+*   A G 300 cents sharp (233 Hz) is 100 cents below B3, so it reads "B, tune
+    up".
+*   A G 400 cents flat reads "D, tune down".
+
+Auto mode can't tell these apart from a real B or D. That is why guided mode
+exists, and why CUJ 3 tells the author to use it for new strings.
 
 #### classify
 
@@ -417,13 +447,19 @@ modes. It computes `cents = 1200 × log2(hz / target.hz)`, then:
 | Condition | Display |
 |---|---|
 | \|cents\| ≤ needle zone (±50) | `.needle(cents, inTune: \|cents\| ≤ inTuneTolerance, settled:)` |
-| needle zone < \|cents\| ≤ direction limit (±200) | `.tuneUp` if flat, `.tuneDown` if sharp |
+| needle zone < \|cents\| ≤ direction limit (±190) | `.tuneUp` if flat, `.tuneDown` if sharp |
 | \|cents\| > direction limit | `.notThisString` (only reachable in guided mode) |
 
 No reading at all gives `.noSignal`. In auto mode, a pitch with no match gives
 `.unclear`. The direction limit, the guided-mode "not this string" limit, and
-the auto-mode match limit are one constant. It must stay below 200 cents,
-because the closest pair of adjacent strings, G3 and B3, is 400 cents apart.
+the auto-mode match limit are one constant, starting at 190 cents.
+
+It must stay *below* 200 cents. G3 and B3 are 400 cents apart, so a pitch
+exactly halfway between them (220 Hz, which is the note A3) is 200 cents from
+both. With a limit of 200 or more, that pitch would match two strings
+equally. 190 leaves a 10-cent margin. In guided mode the same limit means an
+adjacent wrong string, at least 400 cents away, is always "not this string",
+never "tune up" or "tune down".
 
 #### reduce
 
@@ -521,7 +557,7 @@ milestone that retunes it:
 *   `settleSpan`: 500 ms;
 *   `holdTime`: 1.0 s;
 *   needle zone: ±50 cents;
-*   direction / match limit: ±200 cents, with a check that it stays below
+*   direction / match limit: ±190 cents, with a test that it stays below
     200;
 *   in-tune tolerance: ±3 cents.
 
