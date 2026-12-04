@@ -1,7 +1,7 @@
 # FreeAsInGuitar: a minimal iPhone guitar tuner
 
 *   **Author:** Adam Roe
-*   **Status:** Proposed
+*   **Status:** In review
 *   **Date:** 2026-12-04
 
 --------------------------------------------------------------------------------
@@ -31,9 +31,11 @@ The app has one screen and two modes.
     *   tap a string to jump to it;
     *   a pitch far from the expected string shows "not this string".
 
-    One guided pass is enough to get the guitar close enough for auto mode.
-    So swiping left on high E ends the pass and returns to auto mode. The
-    broken-string button also returns to auto mode at any time.
+    The design assumes that one guided pass brings every string close enough
+    for auto mode. So swiping left on high E ends the pass and returns to auto
+    mode. If auto mode still can't place a string, the author opens guided
+    mode again (CUJ 4). The broken-string button also returns to auto mode at
+    any time.
 
 In both modes, each reading shows one of these states:
 
@@ -42,14 +44,15 @@ In both modes, each reading shows one of these states:
 *   "tune up" or "tune down";
 *   "no signal".
 
-Guided mode adds "not this string". Auto mode adds "unclear" for a pitch that
-isn't close enough to any string, with a hint to use guided mode.
+Guided mode adds "far below, tighten" and "far above, loosen" for a string
+that is far off, and "not this string" beyond that. Auto mode adds "unclear"
+for a pitch that isn't close enough to any string, with a hint to use guided
+mode.
 
 Pitch detection and all app logic live in `TunerCore`, a Swift package that
-uses no Apple frameworks and no Foundation. Its only import is the platform C
-math library, in one file. This means the agent can build and test it on Linux. A thin
-iOS layer connects the microphone and the screen to it. The source is
-MIT-licensed, so it can go on the App Store later.
+uses no Apple frameworks (see G7), so the agent can build and test it on
+Linux. A thin iOS layer connects the microphone and the screen to it. The
+source is MIT-licensed, which allows an App Store release later.
 
 ## The Problem
 
@@ -62,13 +65,20 @@ hasn't been played for a long time.
 
 The problem looks simple, but four parts of it are hard:
 
-1.  **Getting a trustworthy reading from a phone mic on a guitar.** On the low
-    E (82 Hz), the phone mic picks up the 2nd and 3rd harmonics more strongly
-    than the note itself. A naive detector reports the wrong octave. The open
-    strings are also near-whole-number multiples of each other: high E is
-    exactly 4 × low E.
+1.  **Getting a trustworthy reading from a phone mic on a guitar.** Small
+    phone microphones are less sensitive at low frequencies, so on low E
+    (82 Hz) the 2nd and 3rd harmonics may be louder than the note itself.
+    Milestone 4 checks this on the iPhone with debug captures. A naive
+    detector then reports a harmonic instead of the note. The open strings
+    are also near-whole-number multiples of each other:
+    *   high E is exactly 4 × low E;
+    *   3 × low E (247.2 Hz) is 2 cents from B;
+    *   3 × A (330.0 Hz) is 2 cents from high E.
+
+    So a reading on the wrong harmonic can look like a different string, in
+    tune.
 2.  **Identifying the string without a sanity check.** In auto mode the
-    detector's answer alone decides which string is shown. An octave error
+    detector's answer alone decides which string is shown. A harmonic error
     can't be caught by comparing against an expected string, so the detector
     has to avoid producing a plausible but wrong string. A badly detuned
     string can also be closer to a neighbouring string's target. Guided mode
@@ -86,13 +96,13 @@ The problem looks simple, but four parts of it are hard:
 
 *   A hand-written YIN pitch detector that always searches the guitar's whole
     range and finds the lowest clear pitch.
-*   In auto mode, that pitch is matched to the nearest string. The match
-    sticks for the whole note, so a fading note or other strings ringing don't
-    make the display jump.
+*   In auto mode, that pitch is matched to the nearest string. The match is
+    confirmed once the reading settles, then sticks for the whole note, so a
+    fading note or other strings ringing don't make the display jump.
 *   In guided mode, the same pitch is compared against the expected string.
 *   All app behaviour is pure Swift in `TunerCore`, tested on Linux.
-*   Test files with a known correct answer: synthetic signals and generated
-    tones recorded on the phone.
+*   Synthetic test signals of known frequency, tested on Linux, and generated
+    tones played live to the phone (G2).
 *   A thin SwiftUI and microphone layer that only moves audio in and draws
     state out.
 
@@ -100,15 +110,25 @@ The problem looks simple, but four parts of it are hard:
 
 *   **G1. It works for the author by ear (the deciding criterion).**
     *   After tuning with the app, the guitar sounds in tune to the author.
-    *   Checks use octaves and unisons only:
-        *   the 12th-fret harmonic against the fretted 12th note;
-        *   the 5th-fret harmonic of low E against the open high E.
+    *   Checks use unisons only. Frets are placed for equal temperament, the
+        same tuning system the app uses, so a correctly tuned pair sounds as
+        one note with no slow wobble ("beating"):
+        *   each string fretted at the 5th fret against the next open string,
+            except G fretted at the 4th fret against open B;
+        *   as a final check across the whole guitar, the 5th-fret harmonic of
+            low E against open high E.
     *   The app is used for every tuning over 7 days, including one weekly
         reinstall.
 *   **G2. Accurate on known tones (engineering test).** For each of the six
     target frequencies:
     *   Generate a sine tone and a harmonic-rich tone.
-    *   Play them from the Mac at about 30 cm, 5 trials per tone.
+    *   Play them loud from the Mac's built-in speakers, about 30 cm from the
+        phone, 5 trials per tone. No headphones or external speaker.
+    *   Before the trials for each tone, take a debug capture and replay it
+        with `tuner-trace`. The tone's own frequency must be the strongest
+        component, and the subharmonic multiple k must be 1. Laptop speakers
+        reproduce little at 82 Hz, so if this check fails, the trial counts
+        as a playback failure, not a detector failure.
     *   Pass: every settled reading on the iPhone shows the right string
         within ±2 cents.
 
@@ -124,24 +144,27 @@ The problem looks simple, but four parts of it are hard:
     | E4 | 329.6276 Hz |
 
 *   **G3. Auto mode picks the right string.** In synthetic tests, each of the
-    six strings detuned anywhere within ±180 cents is matched to the right
+    six strings detuned anywhere within ±180 cents ends up locked to the right
     string. The test signals have a weak fundamental and strong 2nd–4th
-    harmonics.
-*   **G4. An octave error never shows up as a believable reading.** In
-    synthetic tests with a weak fundamental, no string is ever reported as a
-    different string in the needle zone. For example, a low E must never read
-    as an in-tune high E.
+    harmonics, an attack transient and a pitch glide. They run through the
+    detector and the locking rule, not through string matching alone.
+*   **G4. A harmonic error never shows a different string.** In synthetic
+    tests with a weak fundamental, or with a dominant 2nd, 3rd or 4th
+    harmonic, no string is ever matched to a different string. The only
+    acceptable wrong outcomes are "unclear" and "no signal". For example, a
+    low E must never read as B or high E.
 *   **G5. Guided mode never shows a wrong string as close to in tune.** For all
-    30 pairs where the plucked string differs from the expected one, the
-    synthetic tests always show "not this string": never the needle, "tune
-    up" or "tune down".
+    30 pairs where the plucked string differs from the expected one, with the
+    plucked string anywhere within ±180 cents of its own target, the synthetic
+    tests never show the needle, "tune up" or "tune down". They show "far
+    below", "far above" or "not this string".
 *   **G6. Opening the app takes no setup or navigation.** It opens listening in
     auto mode, with no menus, accounts, or settings. During normal tuning the
     author doesn't touch the screen. The only prompt is the system's one-time
     microphone permission request.
 *   **G7. The agent can test almost all logic on Linux.** `TunerCore` uses no
-    frameworks. Its only import is the platform C math library (Darwin or
-    Glibc), in `Math.swift`. It holds:
+    Apple frameworks and no Foundation. Its only import is the platform C
+    math library (Darwin or Glibc), in `Math.swift`. It holds:
     *   the detector;
     *   the string matching;
     *   the classification into display states;
@@ -150,53 +173,50 @@ The problem looks simple, but four parts of it are hard:
     Its tests pass with Swift 6.4.2 on Debian 13. The iOS layer contains no
     decision logic beyond turning system events into core events.
 *   **G8. It installs without a paid account.** Xcode free personal signing,
-    bundle ID `io.github.dradamroe.elephant-goldfish-guitar-tuner.dev`. The app
-    shows how many days are left before the build expires.
+    bundle ID `io.github.dradamroe.elephant-goldfish-guitar-tuner.dev`. Free
+    personal signing expires 7 days after the build is signed, so the app
+    shows how many days are left.
 *   **G9. It stays publishable.** MIT licence. No GPL code in the app or
     ported into it. Third-party code, if any, is under a permissive licence and
     credited.
 
 ## Non-Goals
 
-*   Other tunings, a tuning picker, or A4 calibration.
-*   Electric guitar, audio interfaces, clip-on pickups, or noisy rooms.
-*   Bass, 7-string guitar, other instruments, or a chromatic mode that names
-    notes other than the six open strings.
-*   In guided mode, naming which string was actually plucked. It only says
-    "not this string".
-*   Advancing automatically to the next string in guided mode.
-*   Saving state between launches, including which mode was last used. Debug
-    recordings are the exception.
-*   TestFlight, App Store release, a paid developer account, or
+*   **NG1.** Other tunings, a tuning picker, or A4 calibration.
+*   **NG2.** Electric guitar, audio interfaces, clip-on pickups, or noisy
+    rooms.
+*   **NG3.** Bass, 7-string guitar, other instruments, or a chromatic mode
+    that names notes other than the six open strings.
+*   **NG4.** In guided mode, naming which string was actually plucked. It only
+    says "far below", "far above" or "not this string".
+*   **NG5.** Advancing automatically to the next string in guided mode.
+*   **NG6.** Saving state between launches, including which mode was last
+    used. Debug captures are the exception.
+*   **NG7.** TestFlight, App Store release, a paid developer account, or
     AltStore/SideStore in this version. An App Store release is possible
     later.
-*   Android, web, or users other than the author.
-*   Treating Mac or Simulator pitch readings as evidence of accuracy. Running
-    the app on the Mac or in the Simulator is allowed for checking screens and
-    flow (see "Linux → Mac → iPhone workflow"). The Mac also plays the G2 test
+*   **NG8.** Android, web, or users other than the author.
+*   **NG9.** Treating Mac or Simulator pitch readings as evidence of accuracy.
+    Running the app on the Mac or in the Simulator is allowed for checking
+    screens and flow (see [Linux → Mac → iPhone
+    workflow](#linux--mac--iphone-workflow)). The Mac also plays the G2 test
     tones.
-*   Accuracy against an absolute reference beyond G2. When playing alone, a
+*   **NG10.** Accuracy against an absolute reference beyond G2. When playing alone, a
     shared offset of a few cents across all six strings can't be heard.
 
 ## Open Questions
 
 *   **Q1. `installTap` chunk interval.** The microphone tap may deliver audio in
     chunks of about 100 ms. That would delay the first reading and the
-    settled reading. Measure in milestone 3. If it is too slow, consider a
+    settled reading. Measure in [milestone 3](#build-order-milestones). If it is too slow, consider a
     lower-level audio callback (`AVAudioSinkNode`).
 *   **Q2. Free account to paid account.** It isn't verified whether an app ID
     first registered under a free Personal Team can move to a paid team later.
     The `.dev` suffix sidesteps this for now.
-*   **Q3. Starting values for the tunable constants.** These have provisional
-    starting values:
-    *   window and hop;
-    *   YIN threshold;
-    *   zones;
-    *   the settled rule;
-    *   the auto-mode match limit.
-
-    They will be retuned on the iPhone in milestones 4 and 5, using the G2
-    test-tone readings and the debug overlay.
+*   **Q3. Starting values for the tunable constants.** Every value in the
+    [Constants](#constants) table is a provisional starting value. They will
+    be retuned on the iPhone in [milestones 4 and 5](#build-order-milestones),
+    using the G2 test-tone readings and the debug overlay.
 *   **Q4. Sympathetic ringing in auto mode.** After a pluck, other open strings
     ring along quietly. The match sticks for each note, which should stop the
     display from jumping. Whether that is enough is checked by real
@@ -220,9 +240,12 @@ The problem looks simple, but four parts of it are hard:
 *   **Given**: microphone access is granted and the guitar is roughly in tune.
 *   **When**: the author plucks any string, in any order.
 *   **Then**:
-    *   The app highlights the nearest string and shows a needle. An in-tune
-        mark appears once the reading is within ±3 cents. If the string is
-        further off, the app shows "tune up" or "tune down" instead.
+    *   The app highlights the nearest string straight away, in outline, and
+        shows a greyed needle. About a quarter of a second later the reading
+        settles: the app checks the string again, and the highlight becomes
+        solid (it can move once, if the first guess was wrong). An in-tune
+        mark appears once a settled reading is within ±3 cents. If the string
+        is further off, the app shows "tune up" or "tune down" instead.
     *   While the note rings and the author turns the peg, the highlighted
         string stays the same, even as the pitch moves.
     *   Plucking a different string moves the highlight to that string. The
@@ -232,22 +255,23 @@ The problem looks simple, but four parts of it are hard:
 
 This applies to any string. G is the example.
 
-*   **Given**: a newly fitted G string is still slack, about 400 cents (four
-    frets) flat. That is 155.6 Hz, which is 100 cents above D3's target and
-    400 cents below G3's. So auto mode picks D and shows "D, tune down".
-    Following that would loosen the string even further. This is the failure
-    guided mode exists for. Any string more than about half the gap to its
-    neighbour (190 cents) off target can be shown as the wrong string, or as
-    "unclear".
+*   **Given**: a newly fitted G string is about 400 cents (four frets) flat,
+    and auto mode shows "D, tune down".
 *   **When**: the author taps the broken-string button.
 *   **Then**:
     *   Guided mode opens on low E. The author swipes left to G, or taps G
         directly.
-    *   Plucking the slack G string shows "not this string" until it is within
-        ±190 cents of G3, about two frets. From there it shows "tune up", then
-        the needle.
+    *   Plucking the slack G string shows "far below G, tighten" until it is
+        within ±190 cents of G3, about two frets. From there it shows "tune
+        up", then the needle.
     *   The author can finish the guided pass (CUJ 4), or tap the
         broken-string button to return to auto mode straight away.
+*   **Note**: the slack G is 155.6 Hz, which is 100 cents above D3's target
+    and 400 cents below G3's, so auto mode matches it to D. Following "tune
+    down" would loosen the string further. This is the failure guided mode
+    exists for. In auto mode, a string more than 190 cents (the match limit)
+    off shows "unclear"; more than about 310 cents off (210 between G and B),
+    it shows the neighbouring string.
 
 ### CUJ 4: One guided pass, then back to auto mode
 
@@ -269,9 +293,12 @@ This applies to any string. G is the example.
 ### CUJ 5: Wrong string plucked in guided mode
 
 *   **Given**: guided mode expects low E.
-*   **When**: the author plucks high E (or any other string).
-*   **Then**: the app shows "not this string". It never shows a needle or
-    "in tune".
+*   **When**: the author plucks a different string.
+*   **Then**: the app never shows a needle, "in tune", "tune up" or "tune
+    down".
+    *   High E (2400 cents away) shows "not this string".
+    *   A (500 cents away) shows "far above E, loosen". This is a known
+        trade-off of showing direction for far-off strings (Alternative 7).
 
 ### CUJ 6: Interruption
 
@@ -282,6 +309,9 @@ This applies to any string. G is the example.
         is paused.
     *   Afterwards listening restarts in the same mode (and, in guided mode,
         on the same string), with no stale reading shown.
+    *   If the system says not to resume, or the audio can't restart, the
+        screen stays on "paused — tap to resume" until the author taps it or
+        reopens the app.
 
 ### CUJ 7: Build about to expire
 
@@ -296,37 +326,41 @@ This applies to any string. G is the example.
 
 The system has two halves:
 
-*   **`TunerCore`** is a Swift package with no framework imports. Its only
-    import is the platform C math library, in `Math.swift`. It is built and
-    tested by the agent on Linux, and also compiled into the iPhone app.
+*   **`TunerCore`** is a Swift package with no framework imports (see G7).
+    It is built and tested by the agent on Linux, and also compiled into the
+    iPhone app.
 *   **The iOS layer** connects the microphone and the screen to `TunerCore`.
     The author builds and runs it on the Mac.
 
 ```text
- iPhone microphone
+ iPhone microphone (or WAV files, in tests)
        │  AVAudioEngine input node, tap callback (AVFoundation's thread)
        ▼
- ┌──────────────────────────────┐
- │ AudioInput  (iOS layer)      │  session setup, permission, interruptions,
- │  copies each buffer → Chunk  │  route changes; emits Chunk or SystemEvent
- └──────────────┬───────────────┘
-                │ AsyncStream<AudioMessage>  (in order)
-                ▼
- ┌──────────────────────────────┐
- │ AnalysisActor  (iOS layer)   │  owns one TunerCore.Detector and the
- │  for await msg in stream     │  debug capture ring buffer
- └──────────────┬───────────────┘
-                │ Reading?   (hop rate, about every 5 ms of audio)
-                ▼
+ ┌────────────────────────────────┐
+ │ AudioSource  (iOS layer)       │  AudioInput (mic) or FileAudioSource
+ │  copies each buffer → .chunk   │  (tests); session, permission,
+ └───────┬──────────────┬─────────┘  interruptions, route changes
+         │              │
+         │              │ system events (callback, main actor)
+         │              └──────────────────────────────┐
+         │ AsyncStream<AudioMessage>  (in order)       │
+         ▼                                             │
+ ┌──────────────────────────────┐                      │
+ │ AnalysisActor  (iOS layer)   │  owns one            │
+ │  for await msg in stream     │  TunerCore.Detector  │
+ └──────────────┬───────────────┘  and the capture     │
+                │ Reading           ring buffer        │
+                │ (at most one per chunk)              │
+                ▼                                      ▼
  ┌──────────────────────────────┐        ┌──────────────────────────────┐
  │ TunerModel  (@MainActor)     │ ◄───── │ TunerView  (SwiftUI)         │
  │  (state, effects) =          │ events │  string row, readout, swipe, │
  │     reduce(state, event)     │ ─────► │  tap, broken-string button,  │
- │                              │ state  │  debug overlay               │
+ │                              │ state  │  debug overlay; scenePhase   │
  └──────────────────────────────┘        └──────────────────────────────┘
 
  TunerCore (pure, Linux-tested): Tuning · Detector · matchString · classify ·
-                                 reduce · SystemEvent mapping · Expiry ·
+                                 reduce · sampleRateEvent · Expiry ·
                                  Constants
 ```
 
@@ -354,6 +388,9 @@ or modes.
 *   `process(chunk: [Float]) -> Reading?`.
 *   `reset()`, called when the mode or the guided string changes, after an
     interruption, after dropped chunks, and on a sample rate change.
+*   `pluckID` never restarts. `reset()` keeps it, and a detector recreated
+    after a sample-rate change starts from the previous detector's last
+    `pluckID`. So a later pluck can never reuse a locked pluck's ID.
 
 Each call does the following:
 
@@ -369,55 +406,68 @@ Each call does the following:
         a note an octave too low.
     *   If no lag falls below the threshold, the frame has no clear pitch.
     *   Confidence = 1 − the normalised value at that lag.
-4.  **Octave check.** Before accepting the lag L, look at the normalised dip
-    at 2L, which is one octave lower.
-    *   A sound that truly repeats every L samples also repeats every 2L, so
-        its dip at 2L is about as deep as at L. In that case, keep L.
-    *   If the true period is 2L and the fundamental is weak, the sound only
-        nearly repeats at L. Then the dip at 2L is clearly *deeper*. Switch to
-        2L only when the dip at 2L is lower than the dip at L by more than the
-        octave-check margin.
+4.  **Subharmonic check.** Before accepting the lag L, look at the
+    normalised dip at 2L, 3L and 4L, keeping only the multiples inside the
+    search range.
+    *   A sound that truly repeats every L samples also repeats at every
+        multiple of L, so those dips are about as deep as the dip at L. In
+        that case, keep L.
+    *   If the true period is k·L and YIN stopped early on a strong harmonic,
+        the sound only nearly repeats at L. Then the dip at k·L is clearly
+        *deeper*.
+    *   Take the largest k whose dip is lower than the dip at L by more than
+        the octave-check margin, and use k·L. If none qualifies, keep L.
 
-    This catches a weak fundamental read an octave too high, without halving
-    correct readings. The synthetic tests need cases for both directions:
-    *   a weak-fundamental low E must read as low E;
-    *   a clean high E must stay high E and never become E3.
+    This catches a reading on the 2nd, 3rd or 4th harmonic without lowering
+    correct readings. The synthetic tests need cases in both directions:
+    *   a low E with a weak fundamental must read as low E, not E3;
+    *   a low E with the 3rd harmonic strongest must read as low E, not B;
+    *   an A with the 3rd harmonic strongest must read as A, not high E;
+    *   a low E with the 4th harmonic strongest must read as low E, not
+        high E;
+    *   a clean high E must stay high E;
+    *   a clean B with low E ringing quietly must stay B.
 5.  **Measure.** Refine the lag to a fraction of a sample with a parabola
     through the raw difference values. The YIN paper recommends the raw
     values, not the normalised ones, which bias the result. Frequency =
     sample rate ÷ refined lag.
 6.  **Pluck and settling.** The detector tracks the loudness (RMS) of each
     frame.
-    *   A rise of more than the onset threshold marks a new pluck. It
-        increases `pluckID` and clears the settle window.
-    *   Readings from the first `settleSkip` (250 ms) after a pluck are
-        marked *rough*.
-    *   From then on, the detector collects frame frequencies for
-        `settleSpan` (500 ms). Their median is reported as the *settled*
-        reading, and it updates as new frames arrive.
+    *   A frame whose loudness is at least `onsetRiseDB` (6 dB) above the
+        quietest frame of the previous 50 ms marks a new pluck, unless one
+        was marked within the last `onsetRefractorySeconds` (100 ms). It increases
+        `pluckID` and clears the settle window.
+    *   For the first `settleSkipSeconds` (250 ms) after a pluck, readings are
+        *rough* and report the frame's own frequency.
+    *   After that, readings are *settled* and report the median of the
+        frames since then, up to the last `settleSpanSeconds` (500 ms). The
+        window fills by 750 ms after the pluck, then slides, so the reading
+        follows the peg as it turns.
 7.  **Silence and hold.** When loudness drops below the silence threshold, or
     confidence drops below the confidence floor, the detector keeps reporting
-    the last reading for `holdTime` (1.0 s). After that it reports no signal.
+    the last reading for `holdSeconds` (1.0 s). After that it reports no signal.
     Time is counted in samples, not wall-clock time, so tests always give the
     same result.
 
 `Reading` holds:
 
-*   `hz: Double`;
+*   `hz: Double?`, which is `nil` for no signal;
 *   `confidence: Double`;
 *   `phase: rough | settled`;
 *   `pluckID: Int`;
-*   `debug`: the candidate lag, whether the octave check fired, and the frame
-    loudness. These are shown in the overlay and in `tuner-trace`.
+*   `debug`: the candidate lag, the subharmonic multiple k chosen (1 if
+    none), and the frame loudness. These are shown in the overlay and in
+    `tuner-trace`.
 
-The detector returns `nil` when no hop finished during this call.
+`process` returns `nil` when no hop finished during this call. That `nil`
+never reaches `reduce`: only actual `Reading`s are sent on, and "no signal"
+is a `Reading` whose `hz` is `nil`.
 
 #### matchString (auto mode)
 
-`matchString(hz:) -> (string: GuitarString, cents: Double)?` is a pure
-function. It returns the string whose target is closest in cents. It returns
-`nil` if even the closest string is further than the match limit (±190
-cents).
+`matchString` is a pure function. It returns the string whose target is
+closest in cents, and the offset. It returns nothing if even the closest
+string is further than the match limit (±190 cents).
 
 The distances between adjacent open strings are fixed:
 
@@ -448,131 +498,196 @@ exists, and why CUJ 3 tells the author to use it for new strings.
 
 #### classify
 
-`classify(hz:target:) -> Display` is a pure function. It is shared by both
-modes. It computes `cents = 1200 × log2(hz / target.hz)`, then:
+`classify` is a pure function, shared by both modes. It takes a frequency, a
+target string and whether the reading is settled. It computes
+`cents = 1200 × log2(hz / target.hz)`, then:
 
 | Condition | Display |
 |---|---|
-| \|cents\| ≤ needle zone (±50) | `.needle(cents, inTune: \|cents\| ≤ inTuneTolerance, settled:)` |
-| needle zone < \|cents\| ≤ direction limit (±190) | `.tuneUp` if flat, `.tuneDown` if sharp |
-| \|cents\| > direction limit | `.notThisString` (only reachable in guided mode) |
+| \|cents\| ≤ needle zone (±50) | needle with cents; in-tune mark only if the reading is settled and \|cents\| ≤ in-tune tolerance (±3) |
+| needle zone < \|cents\| ≤ match limit (±190) | "tune up" if flat, "tune down" if sharp |
+| match limit < \|cents\| ≤ guided far limit (±700) | "far below, tighten" if flat, "far above, loosen" if sharp |
+| \|cents\| > guided far limit | "not this string" |
 
-No reading at all gives `.noSignal`. In auto mode, a pitch with no match gives
-`.unclear`. The direction limit, the guided-mode "not this string" limit, and
-the auto-mode match limit are one constant, starting at 190 cents.
+Rough readings draw the needle greyed and never show the in-tune mark.
 
-It must stay *below* 200 cents. G3 and B3 are 400 cents apart, so a pitch
-exactly halfway between them (220 Hz, which is the note A3) is 200 cents from
-both. With a limit of 200 or more, that pitch would match two strings
-equally. 190 leaves a 10-cent margin. In guided mode the same limit means an
-adjacent wrong string, at least 400 cents away, is always "not this string",
-never "tune up" or "tune down".
+The last two rows are only reached in guided mode. In auto mode, a locked
+reading more than the match limit from its string releases the lock (see the
+locking rule), so it is never classified that far out.
+
+The full set of display states is:
+
+*   needle;
+*   tune up, tune down;
+*   far below, far above (guided mode);
+*   not this string (guided mode);
+*   unclear (auto mode, no match);
+*   waiting ("play a string": nothing has been heard since the last mode
+    change or resume);
+*   no signal (a note was heard and has faded).
+
+"Paused" and the permission screens are not display states. They come from
+the listening state.
+
+**Why the match limit is 190.** It must stay *below* 200 cents. G3 and B3 are
+400 cents apart, so a pitch exactly halfway between them (220 Hz, which is
+the note A3) is 200 cents from both. With a limit of 200 or more, that pitch
+would match two strings equally. 190 leaves a 10-cent margin.
+
+**Guided mode and wrong strings.** The smallest gap between two strings is
+400 cents (G–B). A wrong string within 180 cents of its own target is
+therefore at least 220 cents from the expected string. It shows "far below",
+"far above" or "not this string", never "tune up", "tune down" or the needle
+(G5).
+
+**Why guided mode has a separate far limit.** A new string can start far
+below its target. With only the match limit, it would show "not this string"
+while it is the very string being tuned. The far limit (700 cents, a fifth,
+retuned in milestone 5) gives a direction for that case. The cost is that a
+wrong string plucked by mistake within 700 cents also gets a direction
+(Alternative 7).
 
 #### reduce
 
 `reduce(State, Event) -> (State, [Effect])` is a pure function.
 
 *   `State`:
-    *   `mode: auto(locked: (string, pluckID)?) | guided(index)`;
+    *   `mode: auto(lock?) | guided(index)`, where a lock holds the string,
+        the `pluckID`, and whether it is provisional or final;
     *   `listening: listening | paused | permissionDenied |
         permissionUnknown`;
-    *   `display: Display`.
+    *   `display`.
 *   `Event`:
     *   `appLaunched`;
-    *   `reading(Reading?)`;
+    *   `reading(Reading)`;
     *   `toggleGuided` (the broken-string button);
     *   `swipeNext`, `swipePrevious`, `tap(index)` (guided mode only;
         ignored in auto mode);
     *   `permissionGranted`, `permissionDenied`;
     *   `interruptionBegan`, `interruptionEnded(shouldResume)`;
     *   `backgrounded`, `foregrounded`;
-    *   `sampleRateChanged(Double)`.
+    *   `sampleRateChanged`;
+    *   `engineConfigurationChanged`, `mediaServicesReset`;
+    *   `audioStartFailed`;
+    *   `resumeTapped`.
 *   `Effect`: `startAudio`, `stopAudio`, `resetDetector`,
     `requestPermission`, `openSettings`.
 
 **Auto mode, the locking rule:**
 
-1.  A reading with a new `pluckID` is matched with `matchString`.
-    *   If there is a match, the mode locks to that string for that
-        `pluckID`.
-    *   If there isn't, the display shows `.unclear` and nothing is locked.
-2.  Later readings with the same `pluckID` are classified against the locked
-    string. They aren't matched again. This keeps the string steady while a
-    note fades, while the author turns the peg, and while other strings ring
-    along.
-3.  The lock ends with the next pluck, or when the detector reports no signal.
+1.  While nothing is locked, each reading is matched with `matchString`.
+    *   A match on a *rough* reading sets a *provisional* lock for that
+        `pluckID`. The string is highlighted in outline.
+    *   A match on a *settled* reading sets a *final* lock. The highlight is
+        solid.
+    *   No match shows "unclear" and locks nothing.
+2.  A reading with the locked `pluckID`:
+    *   If the lock is provisional and this is the pluck's first settled
+        reading, it is matched again. The new match replaces the lock and
+        makes it final. So the highlighted string can change once per pluck,
+        about 250 ms in, if the attack was misread. If the settled reading
+        matches nothing, the lock is released and "unclear" is shown.
+    *   Otherwise it is classified against the locked string, not matched
+        again. This keeps the string steady while a note fades, while the
+        author turns the peg, and while other strings ring along.
+    *   If it is more than the match limit from the locked string, the lock
+        is released and the reading is matched afresh, as in step 1. This
+        covers a pluck the onset detector missed.
+3.  A reading with a different `pluckID` releases the lock and is matched
+    afresh, as in step 1.
+4.  A no-signal reading releases the lock and shows "no signal".
 
 **Guided mode:**
 
-*   `toggleGuided` from auto mode enters `guided(index: 0)`, which is low E,
-    and returns `resetDetector`. From guided mode it returns to
-    `auto(locked: nil)`.
+*   Readings are classified against the string at `index`.
 *   Swipes and taps change `index`, with no wrap-around:
     *   `swipePrevious` on index 0 (low E) does nothing;
-    *   `swipeNext` on the last index (high E) ends the guided pass. It
-        returns to `auto(locked: nil)`, the same as `toggleGuided`.
+    *   `swipeNext` on the last index (high E) ends the guided pass and
+        returns to auto mode.
 
-    A change of string sets `display` to `.noSignal` and returns
-    `resetDetector`, so no stale reading from the previous string is shown.
-*   Readings are classified against the string at `index`.
+**Mode and string changes.** Every one of these sets `display` to "waiting"
+and returns `resetDetector`, so no stale reading is shown:
+
+*   `toggleGuided` from auto mode, which enters guided mode on index 0 (low
+    E);
+*   `toggleGuided` from guided mode, which returns to auto mode with nothing
+    locked;
+*   `swipeNext` on high E, which does the same;
+*   any other change of guided string.
 
 **Both modes:**
 
-*   Interruption and backgrounding set `listening = .paused` and return
+*   Every launch sends `appLaunched`, which returns `requestPermission`.
+    After the first time, the system answers at once without a prompt.
+    `permissionGranted` sets `.listening` and returns `startAudio`.
+    `permissionDenied` sets `.permissionDenied`.
+*   `interruptionBegan` and `backgrounded` set `.paused` and return
     `stopAudio`.
-*   Resuming sets `.listening`, keeps the mode and the guided string, clears
-    the display, and returns `startAudio` and `resetDetector`.
+*   `interruptionEnded(shouldResume: true)`, `foregrounded` and
+    `resumeTapped` set `.listening`, keep the mode and the guided string,
+    set "waiting", and return `startAudio` and `resetDetector`.
+*   `interruptionEnded(shouldResume: false)` and `audioStartFailed` leave the
+    app `.paused`, showing "paused — tap to resume".
+*   `engineConfigurationChanged` and `mediaServicesReset` return `stopAudio`,
+    `startAudio` and `resetDetector`. `startAudio` sets up the session again
+    and reinstalls the tap at the current format.
+*   `sampleRateChanged` returns `resetDetector`. `AnalysisActor` also
+    recreates the detector at the new rate when the next chunk arrives.
 *   Readings are ignored while not listening.
 
-#### SystemEvent mapping
+#### Sample-rate decision
 
-There are two pure functions:
-
-*   one turns the fields of an interruption notification (began or ended,
-    plus the should-resume option) into an `Event`;
-*   one turns a route-change reason plus the new sample rate into an `Event`.
-
-The iOS layer pulls the raw values out of `Notification.userInfo` and passes
-them in as plain enums and numbers. The decision logic lives in the core and
+`AudioInput` builds interruption events directly from the notification,
+because that mapping is one-to-one. The one real decision is in a pure
+function in the core: given the old and new sample rates after a route
+change, it returns `sampleRateChanged` only if the rate actually changed. It
 is tested on Linux.
 
 #### Expiry
 
-`daysRemaining(expiration:now:) -> Int` is a pure function. The iOS layer
-gets the expiration date from the provisioning profile embedded in the app
+`daysRemaining` is a pure function of the expiration time and the current
+time. Days are rounded up, so a build signed 6 days and some hours ago shows
+"1 day". The iOS layer gets
+the expiration date from the provisioning profile embedded in the app
 bundle (`embedded.mobileprovision`). That file is a signed container with a
 plain-text property list inside. The layer takes the text between `<?xml`
 and `</plist>`, parses it, and reads `ExpirationDate`.
 
 This gives the real signing expiry, with no build script and no change to the
-Xcode project. The brief had proposed a build timestamp compiled into the app
-instead. The risk is that Apple doesn't document this file's format. If the
-file is missing or can't be read, the countdown is hidden.
+Xcode project. Apple doesn't document this file's format, so if the file is
+missing or can't be read, the countdown is hidden.
 
 #### Constants
 
-One file holds every tunable value, with its unit, a comment, and the
-milestone that retunes it:
+One file, `Constants.swift`, holds every tunable value. This table is the
+only place the starting values are listed. Tests refer to them by name,
+never by number.
 
-*   window: 2048 samples at 48 kHz, scaled for other sample rates;
-*   hop: 256;
-*   YIN threshold: 0.15;
-*   octave-check margin;
-*   check range: 65–400 Hz;
-*   onset threshold;
-*   silence threshold;
-*   confidence floor;
-*   `settleSkip`: 250 ms;
-*   `settleSpan`: 500 ms;
-*   `holdTime`: 1.0 s;
-*   needle zone: ±50 cents;
-*   direction / match limit: ±190 cents, with a test that it stays below
-    200;
-*   in-tune tolerance: ±3 cents.
-
-Tests refer to these by name, never by number.
+| Constant | Starting value | Meaning | Retuned in |
+|---|---|---|---|
+| `windowSeconds` | 2048 / 48000 s | analysis window | 4 |
+| `hopSeconds` | 256 / 48000 s | time between analyses | 4 |
+| `yinThreshold` | 0.15 | normalised dip that counts as a clear period | 4 |
+| `octaveCheckMargin` | 0.1 | how much deeper a dip at k·L must be (normalised) | 4 |
+| `minHz` / `maxHz` | 65 / 400 Hz | pitch search range | 4 |
+| `onsetRiseDB` | 6 dB | loudness rise over the quietest frame of the previous 50 ms that marks a pluck | 4 |
+| `onsetRefractorySeconds` | 0.1 s | no new pluck within this time of the last | 4 |
+| `silenceDBFS` | −50 dBFS | frame loudness below this is silence | 4 |
+| `confidenceFloor` | 0.8 | readings below this confidence are ignored | 4 |
+| `settleSkipSeconds` | 0.25 s | rough period after a pluck | 4 |
+| `settleSpanSeconds` | 0.5 s | settled median window | 4 |
+| `holdSeconds` | 1.0 s | last reading kept after the sound stops | 4 |
+| `needleZoneCents` | 50 | needle shown within this | 5 |
+| `matchLimitCents` | 190 | auto-mode match limit and "tune up/down" limit; a test checks it stays below 200 | 5 |
+| `guidedFarLimitCents` | 700 | guided mode: "far below/above" up to this, "not this string" beyond | 5 |
+| `inTuneCents` | 3 | in-tune mark within this | 5 |
+| `analysisQueueDepth` | 16 chunks | stream buffer before chunks are dropped | 3 |
 
 ### iOS layer
+
+The app's minimum iOS version is 17, for `AVAudioApplication` and
+`@Observable`. It declares `NSMicrophoneUsageDescription`; without it, iOS
+ends the app when it asks for the microphone.
 
 #### AudioSource: microphone or file
 
@@ -582,7 +697,16 @@ an `AudioSource` protocol:
 *   `messages: AsyncStream<AudioMessage>`;
 *   `start()`, `stop()`;
 *   `requestPermission() async -> Bool`;
-*   a callback for system events.
+*   a callback for system events, which `TunerModel` receives on the main
+    actor. System events don't go through the stream.
+
+`AudioMessage` has one case, `.chunk(seq, samples, sampleRate, hostTime)`:
+
+*   `seq` is a sequence number that increases by one per chunk, so dropped
+    chunks show up as a gap;
+*   `samples` is channel 0 as `[Float]`;
+*   `hostTime` is the audio timestamp, used only to show the chunk interval
+    in the overlay (Q1).
 
 There are two implementations:
 
@@ -594,6 +718,7 @@ There are two implementations:
     *   It cuts them into 1024-sample chunks and sends them into the same
         `AsyncStream`, either as fast as possible or at real-time pace.
     *   It grants permission at once.
+    *   It can skip a sequence number on request, to test dropped chunks.
 
     The app picks it only in debug builds, and only when launched with the
     argument `-audioSource file:<name>[,<name>…]`.
@@ -601,13 +726,20 @@ There are two implementations:
 Everything after the source is the same code in tests and in real use:
 
 *   the stream;
-*   `AnalysisActor`, `Detector` and the throttling;
+*   `AnalysisActor` and `Detector`;
 *   `TunerModel`, `reduce` and effects;
 *   `TunerView`.
 
-The only parts the Mac tests don't cover are the microphone hardware and the
-AVAudioSession handling inside `AudioInput`. The device checklist covers
-those.
+The Mac tests don't cover:
+
+*   the microphone hardware;
+*   AVAudioSession handling inside `AudioInput`;
+*   the real permission prompt;
+*   real interruptions and route changes;
+*   the phone's chunk timing;
+*   performance on the phone.
+
+The device checklist and the debug overlay cover those.
 
 #### AudioInput
 
@@ -621,17 +753,24 @@ AudioInput owns the `AVAudioEngine` and the audio session.
     closure is created in a `nonisolated` function. Swift 6 can crash at run
     time if a main-actor closure runs on AVFoundation's thread. The closure:
     *   copies channel 0 into a new `[Float]`;
-    *   sends `.chunk(samples, sampleRate)` into an
+    *   sends `.chunk(seq, samples, sampleRate, hostTime)` into an
         `AsyncStream<AudioMessage>.Continuation`.
 
     The closure does no analysis. It doesn't touch the detector or wait on
     anything.
 *   **Notifications:** it observes `interruptionNotification`,
-    `routeChangeNotification`, and the app's lifecycle. It sends their raw
-    values through the core's SystemEvent mapping, then on to `TunerModel`.
+    `routeChangeNotification`, `AVAudioEngineConfigurationChange` and
+    `mediaServicesWereResetNotification`. It turns them into events
+    (route changes through the core's sample-rate decision) and passes them
+    to `TunerModel` through the system-event callback. The app's lifecycle
+    is not watched here: `backgrounded` and `foregrounded` come from the
+    view's `scenePhase`.
 *   **Commands:** `start()` and `stop()`, called by `TunerModel` when it
-    carries out the `startAudio` and `stopAudio` effects. `stop()` removes the
-    tap and stops the engine. The app stops listening in the background.
+    carries out the `startAudio` and `stopAudio` effects. `start()` sets up
+    the session and installs the tap at the input node's current format. If
+    the engine fails to start, it sends `audioStartFailed`. `stop()` removes
+    the tap and stops the engine. The app stops listening in the
+    background.
 
 #### AudioMessage stream: why the order is guaranteed
 
@@ -642,33 +781,35 @@ chunks could reach the actor out of order.
 
 The buffering policy is `.bufferingNewest(16)`. If analysis falls behind by
 more than 16 chunks, the oldest chunks are dropped instead of memory growing
-without limit. Each drop is counted and shown in the debug overlay. A drop
-also resets the detector, because a gap in the audio would corrupt its
-window.
+without limit. A drop can't be announced by a message in the same stream,
+because that message could be dropped too. Instead, `AnalysisActor` checks
+each chunk's sequence number. When it sees a gap, it resets the detector,
+because a gap in the audio would corrupt its window, and adds the gap to the
+drop count shown in the debug overlay.
 
 #### AnalysisActor
 
 AnalysisActor owns:
 
-*   one `Detector`, recreated when the sample rate changes;
+*   one `Detector`, recreated when a chunk arrives at a new sample rate,
+    carrying over the last `pluckID`;
 *   a capture ring buffer holding the last 5 s of raw samples.
 
 Its single loop:
 
 1.  Read the next `AudioMessage`.
-2.  Append the samples to the capture ring buffer.
-3.  Call `detector.process`.
-4.  If a `Reading` came back, send it to `TunerModel` on the main actor.
+2.  If its sequence number shows a gap, reset the detector and count the
+    gap.
+3.  Append the samples to the capture ring buffer.
+4.  Call `detector.process`.
+5.  If a `Reading` came back, send it to `TunerModel` on the main actor.
 
-To keep the main thread free, readings are sent at most once per screen frame
-(about 60 per second). Only the newest reading in each frame is kept. A new
-`pluckID` is never dropped this way: the first reading of each pluck is
-always sent.
+At most one reading comes back per chunk: about 47 per second with
+1024-sample chunks, and about 10 per second with 100 ms chunks. That is
+within what the main thread can draw, so readings are not throttled.
 
-It also handles two commands:
-
-*   `reset()`;
-*   `capture() -> CaptureFile`, which writes the ring buffer to a WAV file.
+It also handles two commands: reset the detector, and hand over a copy of
+the capture ring buffer for a debug capture.
 
 #### TunerModel
 
@@ -677,7 +818,7 @@ event it:
 
 1.  runs `reduce`;
 2.  stores the new state;
-3.  carries out the returned effects, by calling `AudioInput`,
+3.  carries out the returned effects, by calling the `AudioSource`,
     `AnalysisActor`, or opening Settings.
 
 It holds no decision logic of its own.
@@ -687,17 +828,21 @@ It holds no decision logic of its own.
 TunerView is one SwiftUI screen, with no navigation stack.
 
 *   **Top:** a row of six string labels.
-    *   In auto mode, the row shows which string is locked and can't be
+    *   In auto mode, the row shows which string is locked, in outline while
+        the lock is provisional and solid once it is final. It can't be
         tapped.
     *   In guided mode, the current string is highlighted and tapping a
         string sends `tap(index)`.
-*   **Middle:** the readout for the current `Display`:
-    *   needle with cents and an in-tune mark;
+*   **Middle:** the readout for the current display state:
+    *   needle with cents, greyed while rough, with an in-tune mark;
     *   "tune up" or "tune down";
+    *   "far below, tighten" or "far above, loosen" (guided mode);
     *   "not this string" (guided mode);
     *   "unclear — use guided mode" (auto mode);
-    *   "play a string" or "no signal";
-    *   "paused";
+    *   "play a string" (waiting) or "no signal".
+
+    Based on the listening state, it shows instead:
+    *   "paused — tap to resume". The tap sends `resumeTapped`;
     *   for denied permission, a message and an "Open Settings" button.
 *   **Swipes (guided mode only):** a horizontal drag across the middle area
     sends `swipeNext` (left) or `swipePrevious` (right). The drag must be
@@ -709,8 +854,12 @@ TunerView is one SwiftUI screen, with no navigation stack.
         for new or badly detuned strings".
     *   the expiry line, for example "build expires in 3 days".
 *   **Screen awake:** `isIdleTimerDisabled = true` while listening.
-*   **VoiceOver:** labels on the string labels and the readout. For example:
-    "A string, 4 cents flat".
+*   **Lifecycle:** the view watches `scenePhase` and sends `backgrounded` or
+    `foregrounded`.
+*   **VoiceOver:** labels on the string labels and the readout, in the form
+    "G string, 4 cents flat". The readout's label changes only when the
+    display state changes or a settled reading moves by 1 cent or more, and
+    at most once per second, so VoiceOver isn't flooded.
 
 The broken-string icon is a custom SF Symbol-style image drawn for the app.
 SF Symbols has no broken-string symbol.
@@ -718,10 +867,10 @@ SF Symbols has no broken-string symbol.
 #### Debug overlay and capture (debug builds only)
 
 *   **Overlay:** Hz and cents to 0.1, plus confidence, phase, and `pluckID`.
-    It also shows the mode and the locked string, which `classify` or
-    `matchString` rule fired, whether the octave check fired, the
-    dropped-chunk count, the sample rate, the input port, the build tag, and
-    the `installTap` chunk interval (open question Q1).
+    It also shows the mode, the locked string and whether the lock is final,
+    the subharmonic multiple k, the dropped-chunk count, the sample rate, the
+    input port, the build tag, and the `installTap` chunk interval (open
+    question Q1).
 *   **Capture button:**
     1.  Writes the last 5 s as a mono float32 WAV at the device's sample
         rate.
@@ -759,8 +908,9 @@ SF Symbols has no broken-string symbol.
 *   **`scripts/test.sh`** runs the tests with the Swift 6.4.2 toolchain
     installed at `~/.local/share/swift-6.4.2`, or with `swift` on the Mac.
     It has two tiers; see the test strategy below.
-*   **A pre-commit hook** blocks every `import` in `Sources/TunerCore`,
-    except `import Darwin` and `import Glibc` in `Math.swift`. It runs the
+*   **A pre-commit hook** enforces G7's import rule: it blocks every
+    `import` in `Sources/TunerCore`, except `import Darwin` and
+    `import Glibc` in `Math.swift`. It runs the
     fast tier on every commit, and the full tier when detector code changes.
 
 ### Test strategy
@@ -769,15 +919,15 @@ There are no recordings with a known correct answer for now; see Future
 Improvements. Correctness rests on synthetic signals, whose frequency is known
 exactly, and on the G2 test tones played to the phone.
 
-Tests run in four places.
+Tests run at five levels.
 
-| Where | Tier | Build | What | When |
+| Platform | Tier | Build | What | When |
 |---|---|---|---|---|
-| Linux | Fast | Debug | Arithmetic, YIN steps on clean tones, detector streaming behaviour, `classify`, `matchString`, `reduce`, system-event mapping, expiry | Every commit (pre-commit hook) |
+| Linux | Fast | Debug | Arithmetic, YIN steps on clean tones, detector streaming behaviour, `classify`, `matchString`, `reduce`, the sample-rate decision, expiry | Every commit (pre-commit hook) |
 | Linux | Full | Release | Fast tier, plus the goal suites (G3, G4, G5, lock), the scenarios, and the performance test | When detector files change (hook), at the end of each milestone, and with `scripts/test.sh --full` |
-| Mac | Package | Debug | `swift test` on macOS: the fast tier through the Darwin math path | `scripts/mac-check.sh` |
-| Mac | iOS Simulator | Debug | Integration tests: each scenario WAV is played through `FileAudioSource` → stream → `AnalysisActor` → `TunerModel`, checking the sequence of states | `scripts/mac-check.sh` |
-| Mac | iOS Simulator | Debug | UI tests: the app is launched with the file source, then taps, swipes and readout labels are checked for each CUJ | `scripts/mac-check.sh --ui`, from milestone 5 and before each tagged install |
+| macOS | Fast (Darwin math) | Debug | `swift test` on macOS: the fast tier through the Darwin math path | `scripts/mac-check.sh` |
+| iOS Simulator | Integration | Debug | Each scenario WAV is played through `FileAudioSource` → stream → `AnalysisActor` → `TunerModel`, checking the sequence of states | `scripts/mac-check.sh` |
+| iOS Simulator | UI | Debug | The app is launched with the file source, then taps, swipes and readout labels are checked for each CUJ | `scripts/mac-check.sh --ui`, from milestone 5 and before each tagged install |
 
 The full tier is tagged in swift-testing (`.slow`, `.performance`).
 `scripts/test.sh` excludes those tags by default; `--full` runs everything in a
@@ -789,15 +939,26 @@ release build. The hook runs the full tier when a commit touches any of:
 
 The suites that back the goals (full tier):
 
+All of these run through `Detector` → `reduce` and check the locked string
+or the display, so they test the path the app uses, provisional lock
+included.
+
 *   **String identification (G3):** each string detuned from −180 to +180
-    cents in 10-cent steps, with a weak fundamental and strong harmonics,
-    is matched to the right string.
-*   **Octave errors (G4):** each string with its fundamental 20 dB down or
-    missing never reads as a different string in the needle zone.
+    cents in 10-cent steps, with a weak fundamental, strong harmonics, an
+    attack transient and a pitch glide, ends with a final lock on the right
+    string.
+*   **Harmonic errors (G4):** each string with its fundamental 20 dB down or
+    missing, or with its 2nd, 3rd or 4th harmonic strongest, is never
+    matched to a different string. Named cases: low E read as E3, B or high
+    E; A read as high E.
 *   **Steady lock:** a low E with high E and B ringing quietly in the
     background keeps the low E lock for the whole note.
-*   **Guided wrong string (G5):** all 30 wrong (expected, plucked) pairs give
-    "not this string".
+*   **Onsets:** re-plucking the same string while it rings gives a new
+    `pluckID`; plucking a second string while the first rings gives a new
+    `pluckID`; peg-turning noise without a pluck gives none.
+*   **Guided wrong string (G5):** all 30 wrong (expected, plucked) pairs,
+    with the plucked string detuned from −180 to +180 cents, never give the
+    needle, "tune up" or "tune down".
 *   **Scenarios:** each scripted scenario produces its expected sequence of
     states through `Detector` → `reduce` on Linux. The Mac integration and UI
     tests check the same sequences through the real app code.
@@ -812,60 +973,63 @@ Fast-tier tests that need no correct answer:
 *   The result is the same at any loudness.
 
 Pure functions in the fast tier: `reduce` (both modes, the locking rule, the
-toggle, the guided-pass end on high E, no wrap on low E, pausing), `classify`,
-`matchString`, the SystemEvent mapping, and `daysRemaining` have table-driven
-tests.
+toggle, the guided-pass end on high E, no wrap on low E, pausing, resuming
+with and without `shouldResume`, engine restarts), `classify`, `matchString`,
+the sample-rate decision, and `daysRemaining` have table-driven tests.
 
 The identification, octave-error, and wrong-string suites are written before
 the detector.
 
 ## Alternatives Considered
 
+Alternatives are numbered in document order. "Concepts brief" refers to
+[`concepts_brief.md`, Alternatives Weighed](../../concepts_brief.md#alternatives-weighed),
+which records the two review rounds of the brainstorm.
+
 ### Interaction model
 
-#### Alternative A: Fixed low-to-high walkthrough as the only mode
+#### Alternative 1: Fixed low-to-high walkthrough as the only mode
 
 *   **Pros**:
-    *   The app always knows which string to expect, so an octave error is
+    *   The app always knows which string to expect, so a harmonic error is
         caught by comparison ("not this string").
     *   Simpler detection: no string matching.
 *   **Cons**:
     *   A swipe after every string.
     *   A second pass means stepping through all six strings again.
     *   The hands leave the guitar.
-*   **Reason for Rejection**: Rejected by author: the brief chose this. During
-    drafting the author found automatic detection gives a better everyday
-    flow, because the detector already searches the full range. The
-    walkthrough is kept as guided mode, for the case where auto mode fails
-    (badly detuned or new strings).
+*   **Reason for Rejection**: Originally chosen in the concepts brief;
+    replaced by the author during drafting, because automatic detection gives
+    a better everyday flow and the detector already searches the full range.
+    The walkthrough is kept as guided mode, for badly detuned or new strings.
 
-#### Alternative B: Auto-detect only, no guided mode
+#### Alternative 2: Auto-detect only, no guided mode
 
 *   **Pros**: one mode, the least UI, and nothing to explain.
-*   **Cons**: a string more than about 190 cents off is matched to its
-    neighbour, or shown as "unclear". The app can then tell the author to
-    tune the wrong way, and there is no way to correct it.
+*   **Cons**: a string more than 190 cents off is shown as "unclear", or
+    matched to its neighbour. The app can then tell the author to tune the
+    wrong way, and there is no way to correct it.
 *   **Reason for Rejection**: Rejected by author: new strings and a guitar
     left untouched for a long time are real cases that need a fallback.
 
-#### Alternative C: Auto-detect, with tap-to-lock on any string
+#### Alternative 3: Auto-detect, with tap-to-lock on any string
 
 *   **Pros**: no separate mode screen; a tap fixes the target string.
 *   **Cons**: lock and unlock are an invisible state that is easy to forget.
     It has no clear way back to auto mode, and no guided order for a fully
     detuned guitar.
-*   **Reason for Rejection**: Rejected by author in favour of a separate guided
-    mode behind one broken-string button.
+*   **Reason for Rejection**: Rejected by author: an invisible lock state
+    costs more than a separate mode behind one visible button.
 
-#### Alternative D: Guided mode with wrap-around for a second pass
+#### Alternative 4: Guided mode with wrap-around for a second pass
 
 *   **Pros**: the whole tuning, two passes included, can stay in guided mode.
-*   **Cons**: it duplicates what auto mode does well. After one guided pass
-    every string is close enough for auto mode to match it.
-*   **Reason for Rejection**: Rejected by author: one guided pass, then
+*   **Cons**: it duplicates what auto mode does well.
+*   **Reason for Rejection**: Rejected by author: auto mode already does a
+    second pass with no swipes, so one guided pass is followed by an
     automatic return to auto mode.
 
-#### Alternative E: Auto-advance in guided mode once a string is in tune
+#### Alternative 5: Auto-advance in guided mode once a string is in tune
 
 *   **Pros**: no swipe needed.
 *   **Cons**: it fires too early when the pitch passes through the in-tune
@@ -874,79 +1038,127 @@ the detector.
 *   **Reason for Rejection**: Rejected by author for this version. Swiping
     left on high E is also what ends the guided pass.
 
-#### Alternative F: Naming the wrong string in guided mode ("that's D, not A")
+#### Alternative 6: Naming the wrong string in guided mode ("that's D, not A")
 
 *   **Pros**: more informative.
 *   **Cons**: it needs reliable string identification inside guided mode,
     which is the case where pitches are far from targets.
-*   **Reason for Rejection**: Rejected by author: "not this string" is enough,
-    and auto mode already names strings.
+*   **Reason for Rejection**: Rejected by author: "not this string" and the
+    far hints are enough, and auto mode already names strings.
+
+#### Alternative 7: One limit for both modes
+
+*   **Mechanism**: the auto-mode match limit (190 cents) also decides when
+    guided mode says "not this string". There are no "far below" or "far
+    above" hints.
+*   **Pros**:
+    *   One constant fewer.
+    *   A wrong string plucked in guided mode always shows "not this string",
+        never a direction.
+*   **Cons**: a new string more than 190 cents below its target shows "not
+    this string" while it is the very string being tuned, so guided mode
+    gives no direction in the case it exists for.
+*   **Reason for Rejection**: Rejected by author in review (Stage 5 finding
+    IC-3). The far hints are kept, accepting that a wrong string within 700
+    cents gets a direction too (CUJ 5).
+
+#### Alternative 8: Lock the string on the first reading only
+
+*   **Mechanism**: auto mode matches the first reading of each pluck and
+    keeps that string for the whole note.
+*   **Pros**: the simplest rule; the highlight never moves within a note.
+*   **Cons**: the first reading is taken during the attack, where pitch
+    glides and harmonics are strongest. One misread frame locks the wrong
+    string for the whole note.
+*   **Reason for Rejection**: Rejected in review (Stage 5 IC-1, Stage 7). The
+    first match is kept but is provisional until the first settled reading.
+
+#### Alternative 9: Lock only after several readings agree
+
+*   **Mechanism**: no string is shown until N consecutive readings of a pluck
+    match the same string.
+*   **Pros**: the highlight never moves once shown.
+*   **Cons**: nothing is shown during the wait, and a misread attack that
+    lasts longer than N readings still locks wrong.
+*   **Reason for Rejection**: Rejected by author in review in favour of the
+    provisional lock confirmed by the first settled reading.
 
 ### Pitch detection
 
-#### Alternative G: aubio as a linked C library
+#### Alternative 10: aubio as a linked C library
 
-*   **Pros**: mature and widely used, with three YIN variants. Builds on
-    Linux, macOS and iOS.
+*   **Pros**: three YIN variants; builds on Linux, macOS and iOS
+    ([aubio.org](https://aubio.org)).
 *   **Cons**: GPL-3.0.
 *   **Reason for Rejection**: Rejected by author: the app may go on the App
     Store under MIT. Using its command-line tool as a test oracle on
     recordings is deferred, together with recordings (Future Improvements).
     Its source code is not read.
 
-#### Alternative H: AudioKit pitch tap
+#### Alternative 11: AudioKit pitch tap
 
-*   **Pros**: a ready-made component in a widely used iOS audio framework.
+*   **Pros**: a ready-made pitch tap in an iOS audio framework
+    ([AudioKit](https://github.com/AudioKit/AudioKit)).
 *   **Cons**:
     *   A large, Apple-only framework that can't be tested on Linux.
     *   Its tracker is FFT-based, with no demonstrated ±2-cent accuracy at
         82 Hz.
-    *   It returns only a frequency, so the octave check and the confidence
-        rules can't be built in.
-*   **Reason for Rejection**: Rejected in review (concepts brief, round 1).
+    *   It returns only a frequency, so the subharmonic check and the
+        confidence rules can't be built in.
+*   **Reason for Rejection**: Rejected in review (concepts brief): it can't
+    be tested on Linux and can't host the subharmonic check.
 
-#### Alternative I: Small Swift pitch libraries (Beethoven, Pitchy)
+#### Alternative 12: Small Swift pitch libraries (Beethoven, Pitchy)
 
-*   **Pros**: Swift, MIT-licensed. Beethoven includes a YIN estimator.
-*   **Cons**: likely unmaintained, and tied to AVFoundation and Accelerate,
-    so they can't be tested on Linux.
-*   **Reason for Rejection**: Rejected in review. They may be read for
-    reference and credited in `THIRD_PARTY_NOTICES` if code is adapted.
+*   **Pros**: Swift, MIT-licensed. [Beethoven](https://github.com/vadymmarkov/Beethoven)
+    includes a YIN estimator; [Pitchy](https://github.com/vadymmarkov/Pitchy)
+    converts between frequencies and notes.
+*   **Cons**: tied to AVFoundation and Accelerate, so they can't be tested on
+    Linux.
+*   **Reason for Rejection**: Rejected in review (concepts brief) for that
+    reason. They may be read for reference and credited in
+    `THIRD_PARTY_NOTICES` if code is adapted.
 
-#### Alternative J: sevagh/pitch-detection (C++, MIT)
+#### Alternative 13: sevagh/pitch-detection (C++, MIT)
 
-*   **Pros**: YIN and MPM, permissive licence.
-*   **Cons**: its author supports only Linux, and calling C++ from Swift adds
-    build setup.
-*   **Reason for Rejection**: Rejected in review as a dependency. It may be
-    read for reference.
+*   **Pros**: YIN and MPM, permissive licence
+    ([sevagh/pitch-detection](https://github.com/sevagh/pitch-detection)).
+*   **Cons**: written in C++, so calling it from Swift needs C++ interop
+    setup on both platforms.
+*   **Reason for Rejection**: Rejected in review (concepts brief) as a
+    dependency, for the build setup it adds. It may be read for reference.
 
-#### Alternative K: FFT peak picking
+#### Alternative 14: FFT peak picking
 
 *   **Pros**: simple, and fast with Accelerate.
 *   **Cons**:
-    *   ±2 cents at 82 Hz needs seconds of audio per reading.
+    *   With bin spacing alone, 2 cents at 82 Hz (0.1 Hz) needs about 10 s of
+        audio. Interpolating between bins shortens this, but harmonics bias
+        the result.
     *   It reports the wrong octave when the fundamental is weak.
     *   Accelerate doesn't exist on Linux.
-*   **Reason for Rejection**: Rejected in review.
+*   **Reason for Rejection**: Rejected in review (concepts brief): too slow
+    for a live needle at 82 Hz, and wrong with a weak fundamental.
 
-#### Alternative L: McLeod Pitch Method (MPM)
+#### Alternative 15: McLeod Pitch Method (MPM)
 
-*   **Pros**: similar accuracy to YIN, with a different normalisation.
+*   **Pros**: a related autocorrelation method with a different
+    normalisation.
 *   **Cons**: no advantage for this design. Its peak-picking rule doesn't map
     as directly onto the "shortest clear period" check.
-*   **Reason for Rejection**: Rejected in review in favour of YIN, whose
-    first-dip rule is the "shortest clear period" check.
+*   **Reason for Rejection**: Rejected in review (concepts brief) in favour
+    of YIN, whose first-dip rule is the "shortest clear period" check.
 
-#### Alternative M: Apple SoundAnalysis or AVAudioUnitTimePitch
+#### Alternative 16: Apple SoundAnalysis or AVAudioUnitTimePitch
 
 *   **Pros**: built into iOS.
 *   **Cons**: neither measures fundamental frequency.
-*   **Reason for Rejection**: Rejected in review.
+*   **Reason for Rejection**: Rejected in review (concepts brief): neither
+    measures pitch.
 
 ### iOS layer
 
-#### Alternative N: Run analysis inside the tap callback
+#### Alternative 17: Run analysis inside the tap callback
 
 *   **Pros**: fewest moving parts, lowest delay.
 *   **Cons**: the detector needs `@unchecked Sendable`, which turns off Swift
@@ -955,7 +1167,7 @@ the detector.
 *   **Reason for Rejection**: Rejected by author in favour of a dedicated
     actor.
 
-#### Alternative O: A serial DispatchQueue owns the detector
+#### Alternative 18: A serial DispatchQueue owns the detector
 
 *   **Pros**: ordered processing, a familiar pattern.
 *   **Cons**: also needs `@unchecked Sendable`. Swift can't prove the
@@ -964,62 +1176,47 @@ the detector.
     actor. The actor's `AsyncStream` gives the same ordering with full
     compile-time checking.
 
-#### Alternative P: Build timestamp for the expiry countdown
+#### Alternative 19: Build timestamp for the expiry countdown
 
 *   **Pros**: no undocumented file format.
 *   **Cons**:
     *   It needs a build script in the Xcode project, edited by hand on the
         Mac.
     *   It only estimates the expiry; it doesn't read the actual date.
-*   **Reason for Rejection**: Rejected in drafting in favour of reading
-    `ExpirationDate` from `embedded.mobileprovision`, which hides the
-    countdown if parsing fails. The concepts brief proposed the timestamp.
+*   **Reason for Rejection**: Proposed in the concepts brief; rejected during
+    drafting in favour of reading `ExpirationDate` from
+    `embedded.mobileprovision`, which hides the countdown if parsing fails.
 
-#### Alternative Q: A Mac test target that drives the real audio session
+### Testing
+
+#### Alternative 20: A Mac test target that drives the real audio session
 
 *   **Pros**: automated tests for permission, interruptions and route changes.
 *   **Cons**: AVAudioSession doesn't exist on macOS, and the Simulator can't
     produce real interruptions or route changes.
-*   **Reason for Rejection**: Rejected in review (concepts brief, round 2).
-    During drafting the author chose file-driven integration and UI tests in
-    the Simulator instead. They cover everything after the audio source.
+*   **Reason for Rejection**: Rejected in review (concepts brief). During
+    drafting the author chose file-driven integration and UI tests in the
+    Simulator instead. They cover everything after the audio source.
     Session handling is checked by hand on the phone.
 
-#### Alternative W: Simulator integration tests without UI tests
+#### Alternative 21: Simulator integration tests without UI tests
 
 *   **Pros**: fast and repeatable. Covers the actor, the stream, `TunerModel`
     and Swift 6 concurrency.
 *   **Cons**: the screen, gestures and the broken-string button go untested
     until the phone.
-*   **Reason for Rejection**: Rejected by author in favour of integration plus
-    UI tests.
+*   **Reason for Rejection**: Rejected by author: the screen and gestures are
+    where the CUJs live, so they need an automated check before each install.
 
-#### Alternative X: macOS package test with AVFAudio only
+#### Alternative 22: macOS package test with AVFAudio only
 
 *   **Pros**: cheap; no Xcode test targets.
 *   **Cons**: it skips the app-layer code (`AnalysisActor`, `TunerModel`,
-    views), where untested code is most likely to fail.
-*   **Reason for Rejection**: Rejected by author.
+    views).
+*   **Reason for Rejection**: Rejected by author: the app-layer concurrency
+    code is where Swift 6 failures are most likely, so it needs tests.
 
-### Verification and distribution
-
-#### Alternative R: A reference tuner as ground truth
-
-*   **Pros**: direct comparison on real plucks.
-*   **Cons**: clip-on tuners are often off by 1–3 cents, and the author
-    doesn't use one.
-*   **Reason for Rejection**: Rejected by author: their ear decides (G1).
-    Generated test tones give the objective check (G2).
-
-#### Alternative S: The 5th/7th-fret harmonic method for checking by ear
-
-*   **Pros**: a widely known way to check tuning by ear.
-*   **Cons**: it tunes pure intervals, which are about 2 cents off equal
-    temperament per string pair. A correct app would appear wrong.
-*   **Reason for Rejection**: Rejected in review. Only octave and unison
-    checks are used.
-
-#### Alternative T2: Recordings with a known correct answer, and an aubio oracle
+#### Alternative 23: Recordings with a known correct answer, and an aubio oracle
 
 *   **Pros**:
     *   Tests on real phone audio: generated tones recorded on the phone
@@ -1030,15 +1227,37 @@ the detector.
 *   **Reason for Rejection**: Deferred by author. Kept as a future
     improvement.
 
-#### Alternative T: Running aubio inside `swift test`
+#### Alternative 24: Running aubio inside `swift test`
 
 *   **Pros**: always up to date.
 *   **Cons**: tests would fail on any machine without aubio installed,
     including the Mac.
-*   **Reason for Rejection**: Rejected in review. Committed reference files
-    are used instead.
+*   **Reason for Rejection**: Rejected in review (concepts brief). Committed
+    reference files would be used instead, once recordings are added
+    (Future Improvements).
 
-#### Alternative U: TestFlight or a paid developer account now
+### Verification and distribution
+
+#### Alternative 25: A reference tuner as ground truth
+
+*   **Pros**: direct comparison on real plucks.
+*   **Cons**: the author doesn't own one, and its own accuracy would need
+    checking.
+*   **Reason for Rejection**: Rejected by author: their ear decides (G1).
+    Generated test tones give the objective check (G2).
+
+#### Alternative 26: The 5th/7th-fret harmonic method for checking by ear
+
+*   **Pros**: a common way to tune by ear.
+*   **Cons**: it tunes pure intervals. Pure fourths are about 2 cents
+    narrower than equal-tempered ones, and the errors add up across
+    strings. The G–B comparison gives a pure major third, about 14 cents
+    off. A correctly tuned guitar would sound wrong.
+*   **Reason for Rejection**: Rejected in review (concepts brief): a correct
+    result would fail the check. G1 uses fretted unisons and one harmonic
+    unison, which equal temperament keeps exact.
+
+#### Alternative 27: TestFlight or a paid developer account now
 
 *   **Pros**: one-year signing, no weekly reinstall.
 *   **Cons**: $99 per year.
@@ -1046,7 +1265,7 @@ the detector.
     account is the fallback if the weekly reinstall stops the app being used.
     AltStore/SideStore were deferred by author.
 
-#### Alternative V: Running the app in a macOS VM to tune
+#### Alternative 28: Running the app in a macOS VM to tune
 
 *   **Pros**: no phone needed during development.
 *   **Cons**:
@@ -1054,6 +1273,26 @@ the detector.
     *   macOS on non-Apple hardware breaks Apple's licence terms.
 *   **Reason for Rejection**: Rejected by author. The iPhone is the only
     device whose readings count.
+
+## Risks & Mitigations
+
+| Risk | Impact | Mitigation | Milestone |
+|---|---|---|---|
+| The detector reads a harmonic instead of the note | A wrong string shown, possibly as in tune | Subharmonic check at 2, 3 and 4 times the lag; G4 suite with named harmonic cases; debug captures replayed with `tuner-trace` | 2, 4 |
+| The attack is misread and the wrong string is locked | Wrong string and direction for about 250 ms | Provisional lock replaced by the first settled reading; G3 run through the lock path with attack glides | 2, 4 |
+| Missed or false onsets | Stale lock, or the display jumping during a note | Refractory period; lock released when a reading leaves the match limit; onset suites | 2, 4 |
+| The audio engine stops (configuration change, media reset, failed start) | App stuck on "no signal" | Engine-restart events in `reduce`; "paused — tap to resume" | 3 |
+| Apple changes the `embedded.mobileprovision` format | No expiry countdown | Countdown hidden if parsing fails; the app still works | 5 |
+| The weekly reinstall leads to the app being abandoned | G1 fails | Countdown on screen; the paid account is the fallback (Alternative 27) | 6 |
+| Mac speakers don't reproduce 82 Hz for G2 | A failure blamed on the detector | Pre-check of each tone with a debug capture | 4 |
+| Guided far hints give a direction for a wrong string | The author turns the wrong peg | Hints say "far" and never show the needle; the wrong string is at least 220 cents away (CUJ 5, Alternative 7) | 5 |
+| CPU and battery use | Dropped chunks, warm phone | Release-build performance test; engine stops in the background and during interruptions | 3 |
+
+**Security and privacy.** The app has no network access. The file audio
+source exists only in debug builds and is chosen by a launch argument. The
+only file the app parses is its own provisioning profile.
+
+**Scalability.** Not applicable: one user on one device.
 
 ## Non-Functional Requirements
 
@@ -1063,19 +1302,26 @@ the detector.
         debug capture, which the author starts by hand.
     *   On the App Store, the privacy label would be "Data Not Collected".
 *   **Performance:**
-    *   YIN costs about 1–3 million multiply-adds per hop. At a hop of about
-        5 ms, that is well within one iPhone core in a release build.
+    *   Estimate: the difference function over a 2048-sample window and up
+        to 738 lags (65 Hz at 48 kHz) is about 1.5 million multiply-adds per
+        hop. At 187.5 hops per second, that is about 280 million per second.
+        This is an estimate, not a measurement.
+    *   Budgets:
+        *   on Linux, the performance test processes 10 s of audio in under
+            1 s in a release build;
+        *   on the iPhone, a 60 s release-build run shows no dropped chunks
+            in the overlay.
     *   Debug builds of Swift can be 10–50 times slower, so detector timing is
-        checked with `swift test -c release` on Linux and with a release build
-        on the phone.
-    *   Dropped chunks show up in the overlay.
+        checked only in release builds.
 *   **Battery:** the engine stops in the background and during interruptions.
     It also stops when permission is denied.
 *   **Latency:**
-    *   In auto mode, the string is matched on the first rough reading of a
-        pluck, so the string label appears right away.
-    *   A settled reading appears about 750 ms after a pluck, with the
-        starting constants.
+    *   In auto mode, the string is matched provisionally on the first rough
+        reading of a pluck, so the string label appears right away.
+    *   The first settled reading, which confirms the string and can show the
+        in-tune mark, arrives about 250 ms after a pluck, plus the chunk
+        interval (Q1). The settled median covers a full 500 ms from about
+        750 ms.
     *   Both are measured in milestone 3 and tuned in milestone 4.
 *   **Accessibility:** VoiceOver labels on the string labels, the readout, and
     the broken-string button. The display states are also given in text, not
@@ -1087,16 +1333,17 @@ the detector.
 
 --------------------------------------------------------------------------------
 
-### Additional Resources
+## Additional Resources
 
-*   `concepts_brief.md`: the brainstorm brief and two rounds of review
-    findings.
+*   [`concepts_brief.md`](../../concepts_brief.md): the brainstorm brief and
+    two rounds of review findings.
 *   A. de Cheveigné and H. Kawahara, "YIN, a fundamental frequency estimator
-    for speech and music", J. Acoust. Soc. Am. 111(4), 2002.
-*   aubio 0.4.9 `aubiopitch` (Debian package `aubio-tools`), considered as a
-    test oracle and deferred.
+    for speech and music", J. Acoust. Soc. Am. 111(4), 2002,
+    [doi:10.1121/1.1458024](https://doi.org/10.1121/1.1458024).
+*   [aubio](https://aubio.org) 0.4.9 `aubiopitch` (Debian package
+    `aubio-tools`), considered as a test oracle and deferred.
 
-### Future Improvements
+## Future Improvements
 
 *   **Paid developer account:** one-year signing, if the weekly reinstall gets
     in the way of using the app.
@@ -1109,12 +1356,10 @@ the detector.
         frequency;
     *   labelled real plucks, checked for string and display state;
     *   an `aubiopitch` cross-check on both, through committed reference
-        files.
-
-    The concepts brief and the draft's earlier versions described this
-    (Alternative T2).
-*   **Other tunings:** the tuning is already a data list, so drop D or open
-    tunings would mostly mean adding a picker.
+        files (Alternative 23).
+*   **Other tunings:** the tuning is a data list, but each new tuning needs
+    its gap table and match limit re-derived (drop D has a 700-cent gap at
+    the bottom), plus a picker.
 
 --------------------------------------------------------------------------------
 
@@ -1294,8 +1539,9 @@ Rule for every file in this target: no `import` statements, except in
         log2(hz / ref)`.
     *   `hz(_ ref: Double, offsetCents: Double) -> Double` = `ref × exp2(cents
         / 1200)`.
-*   **Why**: the author's decision (option A). The core needs `log2` and
-    `exp2`, and Swift's standard library doesn't provide them.
+*   **Why**: the author's decision to import the platform C math library
+    conditionally, in this one file. The core needs `log2` and `exp2`, and
+    Swift's standard library doesn't provide them.
 
 ##### 8. `Sources/TunerCore/Tuning.swift` (Create)
 
@@ -1313,26 +1559,11 @@ Rule for every file in this target: no `import` statements, except in
 ##### 9. `Sources/TunerCore/Constants.swift` (Create)
 
 *   **Proposed Changes**: a public enum `TunerConstants`, with one static
-    `let` per value. Each has a doc comment giving the unit and the
-    milestone that retunes it:
-
-    | Constant | Starting value | Retuned in |
-    |---|---|---|
-    | `windowSeconds` | 2048 / 48000 s | 4 |
-    | `hopSeconds` | 256 / 48000 s | 4 |
-    | `yinThreshold` | 0.15 | 4 |
-    | `octaveCheckMargin` | 0.1 (normalised dip difference) | 4 |
-    | `minHz` / `maxHz` | 65 / 400 Hz | 4 |
-    | `onsetRiseDB` | 6 dB rise in frame loudness vs. the previous 50 ms | 4 |
-    | `silenceDBFS` | −50 dBFS | 4 |
-    | `confidenceFloor` | 0.8 | 4 |
-    | `settleSkipSeconds` | 0.25 | 4 |
-    | `settleSpanSeconds` | 0.5 | 4 |
-    | `holdSeconds` | 1.0 | 4 |
-    | `needleZoneCents` | 50 | 5 |
-    | `limitCents` | 190 (direction, match and "not this string" limit) | 5 |
-    | `inTuneCents` | 3 | 5 |
-    | `analysisQueueDepth` | 16 chunks | 3 |
+    `let` per row of the table in [Technical Plan →
+    Constants](#constants), using the names and starting values given
+    there. Each has a doc comment giving the unit, the meaning and the
+    milestone that retunes it. That table is the only place the values are
+    listed.
 
     Window and hop are stored in seconds and converted to samples for the
     actual sample rate. They are rounded to whole samples, with the window
@@ -1362,21 +1593,24 @@ Rule for every file in this target: no `import` statements, except in
     *   `firstDip(cmnd, minLag, maxLag, threshold) -> Int?`. It finds the
         first lag below the threshold, then follows the curve down to that
         dip's local minimum (step 4).
-    *   `octaveCheck(cmnd, lag, margin) -> Int`. It returns `2 × lag` only
-        if `cmnd[2 × lag] < cmnd[lag] − margin` and `2 × lag ≤ maxLag`.
-        Otherwise it returns `lag`.
+    *   `subharmonicCheck(cmnd, lag, maxLag, margin) -> (lag: Int, k: Int)`.
+        For k in 4, 3, 2 (largest first), it returns `(k × lag, k)` for the
+        first k with `k × lag ≤ maxLag` and `cmnd[k × lag] < cmnd[lag] −
+        margin`. Otherwise it returns `(lag, 1)`.
     *   `parabolicLag(diff, lag) -> Double`. A parabola is fitted through
         the *raw* difference values at lag−1, lag and lag+1 (step 5).
     *   `analyze(window, sampleRate) -> Frame?`. It combines the steps
         above and returns `Frame { hz, confidence = 1 − cmnd[lag], lag,
-        octaveCheckFired, rmsDBFS }`.
+        subharmonicK, rmsDBFS }`.
 *   **Why**: Technical Plan steps 3–5. Separate pure functions let each step
     be tested on its own.
 
 ##### 12. `Sources/TunerCore/Detector.swift` (Create)
 
 *   **Proposed Changes**: `public struct Detector`.
-    *   `init(sampleRate: Double)`.
+    *   `init(sampleRate: Double, firstPluckID: Int = 0)`. A detector
+        recreated after a sample-rate change is given the previous one's
+        last `pluckID`, so IDs never repeat.
     *   `mutating process(chunk: [Float]) -> Reading?`.
     *   `mutating reset()`.
 
@@ -1384,8 +1618,9 @@ Rule for every file in this target: no `import` statements, except in
     *   the ring buffer;
     *   the count of samples since the last hop;
     *   the sample clock;
-    *   `pluckID`;
-    *   the loudness history for onset detection;
+    *   `pluckID`, which `reset()` keeps;
+    *   the loudness history for onset detection, and the time of the last
+        onset;
     *   the settle window, a small array of frame frequencies;
     *   the last reading and the time it was made, for the hold.
 
@@ -1393,7 +1628,9 @@ Rule for every file in this target: no `import` statements, except in
 
     ```text
     frame = analyze(latest window)
-    if frame.rms rose by onsetRiseDB: pluckID += 1, settleWindow = [], onsetClock = now
+    if frame.rms >= min(rms over previous 50 ms) + onsetRiseDB
+       and now - onsetClock >= onsetRefractorySeconds:
+        pluckID += 1, settleWindow = [], onsetClock = now
     if frame is nil or rms < silenceDBFS or confidence < confidenceFloor:
         if now - lastReadingClock < hold: return lastReading   (unchanged)
         else: return Reading.noSignal
@@ -1416,14 +1653,14 @@ Rule for every file in this target: no `import` statements, except in
         *   `confidence`;
         *   `phase: Phase` (`.rough`, `.settled`);
         *   `pluckID: Int`;
-        *   `debug: ReadingDebug` (`lag`, `octaveCheckFired`, `rmsDBFS`).
+        *   `debug: ReadingDebug` (`lag`, `subharmonicK`, `rmsDBFS`).
     *   A static `noSignal(pluckID:)`.
 *   **Why**: the only value that crosses from analysis to the UI.
 
 ##### 14. `Sources/TunerCore/StringMatch.swift` (Create)
 
 *   **Proposed Changes**: `public func matchString(hz: Double, in tuning:
-    [GuitarString] = Tuning.standard, limit: Double = TunerConstants.limitCents)
+    [GuitarString] = Tuning.standard, limit: Double = TunerConstants.matchLimitCents)
     -> (string: GuitarString, cents: Double)?`. It returns the nearest
     string by absolute cents, or `nil` if that string is more than `limit`
     away.
@@ -1435,6 +1672,7 @@ Rule for every file in this target: no `import` statements, except in
     *   `public enum Display: Equatable, Sendable`, with these cases:
         *   `.needle(string, cents, inTune, settled)`;
         *   `.tuneUp(string)`, `.tuneDown(string)`;
+        *   `.farBelow(expected)`, `.farAbove(expected)`;
         *   `.notThisString(expected)`;
         *   `.unclear`;
         *   `.waiting`, which shows "play a string";
@@ -1451,7 +1689,7 @@ Rule for every file in this target: no `import` statements, except in
         `display`.
     *   `public enum Mode`, with `auto(locked: Lock?)` and `guided(index:
         Int)`.
-    *   `public struct Lock`, with `string` and `pluckID`.
+    *   `public struct Lock`, with `string`, `pluckID` and `isFinal`.
     *   `public enum Listening`, with `permissionUnknown`, `listening`,
         `paused` and `permissionDenied`.
     *   `public enum Event`, with the event list from the Technical Plan.
@@ -1464,49 +1702,35 @@ Rule for every file in this target: no `import` statements, except in
 ##### 17. `Sources/TunerCore/Reduce.swift` (Create)
 
 *   **Proposed Changes**: `public func reduce(_ state: TunerState, _ event:
-    Event) -> (TunerState, [Effect])`. It implements these rules from the
-    Technical Plan:
-    *   the per-pluck lock;
-    *   `toggleGuided`;
-    *   no wrap-around;
-    *   swiping left on high E returns to auto mode;
-    *   swipes and taps are ignored in auto mode;
-    *   pause and resume;
-    *   permission.
-
-    Two additions:
-    *   On launch, `TunerModel` sends `.appLaunched`. That returns
-        `requestPermission` if the permission is unknown, or `startAudio`
-        if it has been granted.
-    *   A reading of `noSignal` releases the auto-mode lock and shows
-        `.waiting` if nothing was locked, or `.noSignal` if a lock was
-        released.
+    Event) -> (TunerState, [Effect])`. It implements the rules in [Technical
+    Plan → reduce](#reduce), with nothing added:
+    *   the locking rule: provisional and final locks, re-matching on the
+        first settled reading, release past the match limit, on a new
+        `pluckID` and on no signal;
+    *   mode and string changes, each setting `.waiting` and returning
+        `resetDetector`;
+    *   no wrap-around; swiping left on high E returns to auto mode; swipes
+        and taps are ignored in auto mode;
+    *   launch and permission (every launch returns `requestPermission`);
+    *   pause, resume (including `shouldResume == false`, `resumeTapped` and
+        `audioStartFailed`), engine restarts and sample-rate changes.
 *   **Why**: all interaction logic in one tested function (G7).
 
-##### 18. `Sources/TunerCore/SystemEvents.swift` (Create)
+##### 18. `Sources/TunerCore/SampleRate.swift` (Create)
 
-*   **Proposed Changes**: plain enums mirroring the iOS values, with no
-    Apple types:
-    *   `InterruptionKind` (`began`, `ended`);
-    *   `RouteChangeReason`, with the cases the app reacts to and `other`.
-
-    Two functions:
-    *   `public func event(forInterruption:shouldResume:) -> Event`;
-    *   `public func event(forRouteChange:newSampleRate:oldSampleRate:)
-        -> Event?`. It returns `sampleRateChanged` only if the rate really
-        changed.
-*   **Why**: keeps the decision logic for system notifications testable on
-    Linux (Technical Plan, iOS layer).
+*   **Proposed Changes**: `public func sampleRateEvent(old: Double, new:
+    Double) -> Event?`. It returns `sampleRateChanged` only if the rate
+    really changed. Interruption events are built directly in `AudioInput`.
+*   **Why**: the one system-notification decision with logic in it, kept
+    testable on Linux.
 
 ##### 19. `Sources/TunerCore/Expiry.swift` (Create)
 
 *   **Proposed Changes**: `public func daysRemaining(expirationEpochSeconds:
-    Double, nowEpochSeconds: Double) -> Int`. It is rounded down and never
+    Double, nowEpochSeconds: Double) -> Int`. It is rounded up and never
     below 0.
 *   **Why**: G8. Times are passed as seconds since 1970 because `Date` is a
     Foundation type.
-
-#### Test support and tools
 
 ##### 20. `Sources/TunerTestSupport/WAV.swift` (Create)
 
@@ -1563,12 +1787,14 @@ Rule for every file in this target: no `import` statements, except in
     3.  auto: low E, then A 20 cents sharp (the lock moves);
     4.  auto: G 400 cents flat reads "D, tune down" (the CUJ 3 trap);
     5.  auto: a pitch in an unclear band;
-    6.  guided: toggle, tap G, slack G rising from "not this string" to
-        "tune up" to the needle;
+    6.  guided: toggle, tap G, slack G rising from "far below" to "tune
+        up" to the needle;
     7.  guided: high E plucked while low E is expected gives "not this
-        string";
+        string"; A plucked while low E is expected gives "far above";
     8.  guided: swipe to high E, then swipe left returns to auto;
-    9.  silence gives "play a string".
+    9.  silence gives "play a string";
+    10. auto: an attack gliding up from below the right string's range
+        settles on the right string (the provisional lock is replaced).
 
     `func render(_ scenario: Scenario, sampleRate:) -> (audio: [Float],
     events: [(sampleOffset, Event)])`.
@@ -1597,7 +1823,7 @@ Rule for every file in this target: no `import` statements, except in
 *   **Proposed Changes**: `tuner-trace <file.wav> [--chunk N]`. It runs the
     `Detector` over the file and prints one tab-separated line per reading:
     time, Hz, cents, nearest string, confidence, phase, pluckID, lag,
-    octave-check flag, and RMS. At the end it runs `reduce` in auto mode and
+    subharmonic multiple k, and RMS. At the end it runs `reduce` in auto mode and
     prints the final `Display`.
 *   **Why**: replays debug captures from the phone on Linux. The fields match
     the debug overlay.
@@ -1621,16 +1847,18 @@ the full tier carry the `.slow` or `.performance` tag (see `Tags.swift`).
 *   **Proposed Changes**: the six frequencies match the table in Goals to
     within 0.0001 Hz. Adjacent gaps are 500, 500, 500, 400 and 500 cents.
 *   **Why**: guards the targets and the gap assumptions behind
-    `limitCents`.
+    `matchLimitCents`.
 
 ##### 28. `ConstantsTests.swift` (Create)
 
 *   **Proposed Changes**:
-    *   `limitCents < 200`.
-    *   `needleZoneCents < limitCents`.
+    *   `matchLimitCents < 200`.
+    *   `needleZoneCents < matchLimitCents < guidedFarLimitCents`.
     *   `inTuneCents < needleZoneCents`.
-    *   `minHz` sits more than `limitCents` below E2.
-    *   `maxHz` sits more than `limitCents` above E4.
+    *   400 − 180 > `matchLimitCents`, so a wrong string within the G3
+        range is never "tune up" or "tune down" in guided mode (G5).
+    *   `minHz` sits more than `matchLimitCents` below E2.
+    *   `maxHz` sits more than `matchLimitCents` above E4.
 *   **Why**: the relationships the design depends on stay true after
     retuning.
 
@@ -1640,11 +1868,16 @@ the full tier carry the `.slow` or `.performance` tag (see `Tags.swift`).
     *   Clean sines at each target: `analyze` is within 0.1 cents.
     *   The parabola beats whole-lag precision on E4.
     *   `firstDip` returns nil on white noise.
-    *   `octaveCheck` keeps the lag for a clean E4 sine and for a full
-        harmonic E2. It doubles the lag for an E2 with its fundamental and
-        odd harmonics removed.
+    *   `subharmonicCheck` keeps the lag (k = 1) for a clean E4 sine, a
+        clean B3 sine, and a full-harmonic E2 read at its own lag.
+    *   Started from the lag of a strong harmonic, it finds the true period:
+        k = 2 for an E2 with its fundamental 20 dB down and the 3rd harmonic
+        kept; k = 3 for an E2 and an A2 whose 3rd harmonic is strongest;
+        k = 4 for an E2 whose 4th harmonic is strongest.
+    *   A clean B3 with E2 ringing at −25 dB keeps k = 1.
 *   **Why**: unit coverage for each step, including both directions of the
-    octave check.
+    subharmonic check. (A signal with only even harmonics really does repeat
+    at the octave above, so it is not used as a test case.)
 
 ##### 30. `DetectorTests.swift` (Create)
 
@@ -1653,8 +1886,13 @@ the full tier carry the `.slow` or `.performance` tag (see `Tags.swift`).
         *   at 44.1 and 48 kHz;
         *   with chunk sizes 1, 64, 4800 and seeded random sizes;
         *   at −40 and −6 dBFS.
-    *   Onset raises `pluckID` once per pluck.
-    *   `.rough` before `settleSkip`, `.settled` after.
+    *   Onset raises `pluckID` once per pluck. Re-plucking the same string
+        while it rings, and plucking a second string while the first rings,
+        each raise it once; peg-turning noise without a pluck doesn't; two
+        rises within `onsetRefractorySeconds` count once.
+    *   `reset()` keeps `pluckID`; `init(firstPluckID:)` continues from it.
+    *   `.rough` before `settleSkipSeconds`, `.settled` after; the settled
+        median slides once `settleSpanSeconds` of frames are collected.
     *   The hold lasts exactly `holdSeconds` of samples, then `noSignal`.
     *   Resampling a `phoneLike` signal by the ratio for +2.00 cents raises
         the reading by 2.00 ± 0.05 cents.
@@ -1664,26 +1902,30 @@ the full tier carry the `.slow` or `.performance` tag (see `Tags.swift`).
 
 ##### 31. `IdentificationTests.swift` (Create)
 
-*   **Proposed Changes**: suite G3. For each string, offsets from
-    −(limit−10) to +(limit−10) in 10-cent steps, using `Pluck.phoneLike`.
-    `matchString` on the settled reading returns that string, and the cents
-    are within 0.5 of the offset.
+*   **Proposed Changes**: suite G3. For each string, offsets from −180 to
+    +180 cents in 10-cent steps, using `Pluck.phoneLike` with an attack
+    transient and a pitch glide. The audio runs through `Detector` and
+    auto-mode `reduce`. The pluck ends with a final lock on that string, and
+    the settled cents are within 0.5 of the offset.
 *   **Why**: G3. Tagged `.slow`.
 
 ##### 32. `OctaveErrorTests.swift` (Create)
 
 *   **Proposed Changes**: suite G4. For each string, with the fundamental at
-    −20 dB and with it missing, the settled reading is either the right
-    string or `.unclear`/`.noSignal`. It is never `.needle` on another
-    string. The specific pairs E2→E4, E2→B3 and A2→E4 are named tests.
+    −20 dB, with it missing, and with the 2nd, 3rd or 4th harmonic
+    strongest, the audio runs through `Detector` and auto-mode `reduce`. No
+    lock, provisional or final, is ever on another string; the only other
+    outcomes allowed are `.unclear` and `.noSignal`. The pairs E2→E3,
+    E2→B3, E2→E4 and A2→E4 are named tests.
 *   **Why**: G4, the main risk in auto mode. Tagged `.slow`.
 
 ##### 33. `GuidedWrongStringTests.swift` (Create)
 
 *   **Proposed Changes**: suite G5. For all 30 (expected, plucked) pairs with
-    expected ≠ plucked, running guided mode through `reduce` never gives
-    `.needle`, `.tuneUp` or `.tuneDown`. It always gives `.notThisString`
-    (or `.noSignal`).
+    expected ≠ plucked, and the plucked string detuned from −180 to +180
+    cents in 30-cent steps, running guided mode through `reduce` never gives
+    `.needle`, `.tuneUp` or `.tuneDown`. It gives `.farBelow`, `.farAbove`,
+    `.notThisString` or `.noSignal`.
 *   **Why**: G5. Tagged `.slow`.
 
 ##### 34. `LockTests.swift` (Create)
@@ -1693,6 +1935,11 @@ the full tier carry the `.slow` or `.performance` tag (see `Tags.swift`).
         for the whole note.
     *   A new pluck on A moves the lock.
     *   Silence releases it.
+    *   A pluck whose attack glides from the wrong string's range settles on
+        the right string: the provisional lock is replaced once, and then
+        stays.
+    *   A missed onset (a second string started with no loudness rise)
+        releases the lock once the reading leaves the match limit.
     *   A lock stays put while the pitch glides 40 cents, as a peg is
         turned.
 *   **Why**: Q4 on synthetic signals. Tagged `.slow`. Real playing is checked
@@ -1701,8 +1948,9 @@ the full tier carry the `.slow` or `.performance` tag (see `Tags.swift`).
 ##### 35. `ClassifyAndMatchTests.swift` (Create)
 
 *   **Proposed Changes**: table-driven tests.
-    *   The boundaries at ±`needleZoneCents`, ±`limitCents` and
-        ±`inTuneCents`.
+    *   The boundaries at ±`needleZoneCents`, ±`matchLimitCents`,
+        ±`guidedFarLimitCents` and ±`inTuneCents`.
+    *   A rough reading inside ±`inTuneCents` has no in-tune mark.
     *   The unclear bands: 190–310 cents above each lower string of a
         500-cent gap, 190–210 above G3, and below or above the range.
     *   The examples from CUJ 3: G −400 reads "D, tune down" and G +300
@@ -1713,23 +1961,31 @@ the full tier carry the `.slow` or `.performance` tag (see `Tags.swift`).
 
 *   **Proposed Changes**: table-driven tests over (state, event) → (state,
     effects). They cover:
-    *   launch with permission unknown, granted and denied;
-    *   locking and releasing;
-    *   toggling between modes;
+    *   launch: `appLaunched` always returns `requestPermission`, then
+        granted and denied answers;
+    *   locking: provisional, confirmed, replaced on the first settled
+        reading, released past the match limit, on a new `pluckID` and on no
+        signal;
+    *   toggling between modes, each returning `resetDetector` and showing
+        `.waiting`;
     *   swipes at both ends;
     *   swiping left on high E returns to auto mode;
     *   taps;
     *   swipes ignored in auto mode;
-    *   interruption with shouldResume true and false;
+    *   interruption with shouldResume true and false, and `resumeTapped`;
+    *   `audioStartFailed` leaves the app paused;
+    *   `engineConfigurationChanged` and `mediaServicesReset` return
+        `stopAudio`, `startAudio` and `resetDetector`;
     *   background and foreground;
     *   a sample rate change returns `resetDetector`.
 *   **Why**: every CUJ step is a row in this table.
 
-##### 37. `SystemEventsAndExpiryTests.swift` (Create)
+##### 37. `SampleRateAndExpiryTests.swift` (Create)
 
 *   **Proposed Changes**:
-    *   The interruption and route-change mapping.
-    *   `daysRemaining` at 0, 1, 6.9, and in the past.
+    *   `sampleRateEvent` with an equal and a different rate.
+    *   `daysRemaining` at 0, 0.5, 1, 6.1 and 6.9 days, and in the past
+        (rounded up: 0, 1, 1, 7, 7, 0).
 *   **Why**: the logic of the iOS adapter, tested on Linux.
 
 ##### 38. `ScenarioTests.swift` (Create)
@@ -1872,8 +2128,10 @@ group, so new files need no project-file edits.
         *   `openSettings` → `UIApplication.openSettingsURLString`.
     *   Sets `UIApplication.shared.isIdleTimerDisabled` to match
         `state.listening == .listening`.
+    *   Receives system events from the `AudioSource` callback and passes
+        them to `send`.
     *   In debug builds, holds the latest `ReadingDebug` and the
-        dropped-chunk count for the overlay.
+        dropped-chunk count (from `AnalysisActor`) for the overlay.
 *   **Why**: the only bridge between the UI and the core state. It has no
     branches beyond carrying out effects.
 
@@ -1882,29 +2140,43 @@ group, so new files need no project-file edits.
 *   **Proposed Changes**: `final class AudioInput: Sendable`. It is
     `nonisolated` and keeps its internal state behind a lock.
     *   `requestPermission() async -> Bool`.
-    *   `start() throws`:
+    *   `start()`:
         *   configures the session (`.record`, `.measurement`, no options);
         *   calls `setPreferredInput` with the built-in mic port;
         *   activates the session and starts the engine;
         *   installs the tap with `bufferSize: 1024` (a request only) at the
-            input node's own format.
+            input node's current format;
+        *   if any step throws, sends `audioStartFailed` through the
+            system-event callback.
     *   `stop()`: removes the tap, stops the engine, deactivates the session.
     *   `messages: AsyncStream<AudioMessage>`, created with
         `.bufferingNewest(TunerConstants.analysisQueueDepth)`.
     *   The tap closure is built in a `nonisolated static func makeTap`. It
         copies `floatChannelData[0]` for `frameLength` into `[Float]` and
-        yields `.chunk(samples, sampleRate, hostTime)`. If `yield` returns
-        `.dropped`, it adds to a drop counter.
-    *   It observes `AVAudioSession.interruptionNotification` and
-        `routeChangeNotification`. It converts their `userInfo` to
-        `TunerCore.InterruptionKind` / `RouteChangeReason` and calls
-        `event(for…)`, then delivers the `Event` to `TunerModel` on the main
-        actor through a callback.
+        yields `.chunk(seq, samples, sampleRate, hostTime)`, with `seq`
+        increasing by one per chunk. Dropped chunks are detected by
+        `AnalysisActor` from gaps in `seq`; there is no drop counter here.
+    *   It observes:
+        *   `AVAudioSession.interruptionNotification`, building
+            `interruptionBegan` or `interruptionEnded(shouldResume:)`
+            directly;
+        *   `routeChangeNotification`, passing the old and new sample rates
+            to `sampleRateEvent`;
+        *   `AVAudioEngineConfigurationChange`, sending
+            `engineConfigurationChanged`;
+        *   `AVAudioSession.mediaServicesWereResetNotification`, sending
+            `mediaServicesReset`.
+
+        Each `Event` goes to `TunerModel` on the main actor through the
+        system-event callback.
 *   **Why**: the only file that talks to AVFoundation's session and engine.
 
 ##### 45. `App/FreeAsInGuitar/AudioSource.swift` (Create)
 
 *   **Proposed Changes**:
+    *   `enum AudioMessage: Sendable`, with one case `.chunk(seq: Int,
+        samples: [Float], sampleRate: Double, hostTime: UInt64)`. `hostTime`
+        is used only for the overlay's chunk interval.
     *   `protocol AudioSource: Sendable`, with `messages`, `start()`,
         `stop()`, `requestPermission() async -> Bool`, and
         `onSystemEvent: (@MainActor (Event) -> Void)?`.
@@ -1922,8 +2194,10 @@ group, so new files need no project-file edits.
     *   `init(urls: [URL], pace: .realTime | .asFastAsPossible)`.
     *   `start()` launches a task that reads each file with `AVAudioFile`,
         converts it to mono float32, and yields 1024-sample `.chunk`
-        messages in order. At real-time pace it sleeps for each chunk's
-        duration.
+        messages in order, numbered by `seq`. At real-time pace it sleeps for
+        each chunk's duration.
+    *   `skipSequenceNumber(after: Int)`, for tests: the next `seq` jumps by
+        two, as if a chunk had been dropped.
     *   `requestPermission()` returns `true`.
     *   `stop()` cancels the task.
     *   `finished: AsyncStream<Void>` signals the end, for tests.
@@ -1937,16 +2211,17 @@ group, so new files need no project-file edits.
     *   `run(messages:, deliver: @MainActor (Reading) -> Void)` is a single
         `for await` loop.
         *   It recreates the `Detector` when the sample rate of a chunk
-            changes.
-        *   It resets the detector when the drop counter has gone up.
+            changes, passing the last `pluckID` as `firstPluckID`.
+        *   When a chunk's `seq` is not the previous one plus one, it resets
+            the detector and adds the gap to `droppedChunks`.
         *   It appends samples to the capture buffer and processes them.
-    *   Throttling: it keeps the newest reading and delivers at most once
-        every 16 ms. A reading whose `pluckID` differs from the last one
-        delivered goes out straight away.
+        *   Every `Reading` that comes back is delivered. There is no
+            throttling: at most one reading comes back per chunk.
     *   `reset()`.
+    *   `droppedChunks: Int`, for the overlay.
     *   `captureSnapshot() -> ([Float], Double)`.
-*   **Why**: the author's option B (a dedicated actor), with `AsyncStream`
-    for in-order processing.
+*   **Why**: a dedicated actor (Alternatives 17 and 18 rejected), with
+    `AsyncStream` for in-order processing.
 
 ##### 48. `App/FreeAsInGuitar/TunerView.swift` (Create)
 
@@ -1962,6 +2237,7 @@ group, so new files need no project-file edits.
     *   In guided mode only, a `DragGesture(minimumDistance: 40)` on the
         readout area sends `swipeNext` if the horizontal translation is below
         −80 pt, or `swipePrevious` if it is above +80 pt.
+    *   While paused, a tap on the readout sends `resumeTapped`.
     *   In debug builds, `DebugOverlay` sits on top.
     *   `#Preview`s for every `Display` case in both modes. They are built
         from fixed `TunerState` values, with no audio.
@@ -1972,7 +2248,8 @@ group, so new files need no project-file edits.
 
 *   **Proposed Changes**: six labels in an `HStack`, using
     `GuitarString.label`.
-    *   Auto mode: the locked string is highlighted, and the labels are not
+    *   Auto mode: the locked string is highlighted, as an outline while the
+        lock is provisional and filled once it is final. The labels are not
         buttons.
     *   Guided mode: the current index is highlighted, and each label is a
         button that sends `tap(i)`.
@@ -1981,16 +2258,22 @@ group, so new files need no project-file edits.
 
 ##### 50. `App/FreeAsInGuitar/Readout.swift` (Create)
 
-*   **Proposed Changes**: one view per `Display` case.
+*   **Proposed Changes**: one view per `Display` case, plus the listening
+    states.
     *   The needle is a horizontal scale from −50 to +50 cents, with a
         marker and a numeric value to 1 cent. It turns green when
-        `inTune`, and a rough reading is drawn at reduced opacity.
+        `inTune` (settled readings only), and a rough reading is drawn
+        greyed.
     *   "Tune up ↑" and "Tune down ↓" show the string's name.
-    *   The other states: "Not this string", "Unclear — try guided mode",
-        "Play a string", "No signal", "Paused".
-    *   For permission denied: a message and an "Open Settings" button.
+    *   "Far below G — tighten" and "Far above G — loosen" (guided mode).
+    *   The other display states: "Not this string", "Unclear — try guided
+        mode", "Play a string" (`.waiting`), "No signal".
+    *   From the listening state: "Paused — tap to resume", and for
+        permission denied, a message and an "Open Settings" button.
     *   Every state is given as text as well as colour. The accessibility
-        value is something like "G, 4 cents flat".
+        value has the form "G string, 4 cents flat". It is updated only when
+        the display state changes or a settled reading moves by 1 cent or
+        more, and at most once per second.
 *   **Why**: the display states listed in Goals and the Technical Plan.
 
 ##### 51. `App/FreeAsInGuitar/ExpiryLabel.swift` (Create)
@@ -2001,7 +2284,7 @@ group, so new files need no project-file edits.
     *   Takes the bytes between `<?xml` and `</plist>` and decodes them with
         `PropertyListSerialization`.
     *   Reads `ExpirationDate` and calls `daysRemaining`.
-    *   Shows "Build expires in N days" ("today" when N = 0).
+    *   Shows "Build expires in N days" ("1 day" when N = 1).
     *   Shows nothing if any step fails.
 *   **Why**: G8 and CUJ 7.
 
@@ -2011,9 +2294,8 @@ group, so new files need no project-file edits.
     *   A small monospaced panel showing:
         *   Hz and cents to 0.1;
         *   confidence, phase, pluckID;
-        *   mode and lock;
-        *   the rule that fired;
-        *   the octave-check flag;
+        *   mode and lock, provisional or final;
+        *   the subharmonic multiple k;
         *   dropped chunks;
         *   sample rate, input port;
         *   the `BuildInfo.tag`;
@@ -2072,13 +2354,12 @@ group, so new files need no project-file edits.
 
     Extra tests:
     *   the stream keeps chunk order under a deliberately slow consumer;
-    *   the dropped-chunk counter and `resetDetector` fire when the buffer
-        overflows;
-    *   throttling never drops the first reading of a pluck;
+    *   skipping a sequence number in `FileAudioSource` resets the detector
+        and raises `droppedChunks` by one, and `pluckID` keeps increasing;
     *   `.backgrounded` and then `.foregrounded` stop and restart the source.
-*   **Why**: the integration half of option B. It covers the actor, the
-    stream, throttling, effects and Swift 6 concurrency, none of which can
-    run on Linux.
+*   **Why**: the integration tests chosen over a package-only Mac test
+    (Alternative 22). They cover the actor, the stream, effects and Swift 6
+    concurrency, none of which can run on Linux.
 
 ##### 58. `App/FreeAsInGuitarUITests/CUJUITests.swift` (Create)
 
@@ -2089,17 +2370,19 @@ group, so new files need no project-file edits.
     *   CUJ 2: auto mode shows "Low E", then "A", with in-tune or
         sharp/flat values;
     *   CUJ 3: "D, tune down" for the slack G, then the broken-string
-        button, then tap G, then "Not this string" → "Tune up" → needle;
+        button, then tap G, then "Far below G" → "Tune up" → needle;
     *   CUJ 4: swipe through guided mode to high E, then swipe left returns
         to auto mode;
-    *   CUJ 5: "Not this string" for a wrong string in guided mode;
+    *   CUJ 5: "Not this string" for high E while low E is expected, and
+        never a needle or "Tune up"/"Tune down" for a wrong string;
     *   CUJ 1, permission granted: "Play a string" appears. The file source
         always grants permission.
 
     Timing: each check waits up to 3 s for the expected label
     (`waitForExistence`), instead of fixed sleeps.
-*   **Why**: the UI half of option B. It covers the screen, the gestures and
-    the broken-string button before the phone.
+*   **Why**: the UI tests chosen over integration tests alone (Alternative
+    21). They cover the screen, the gestures and the broken-string button
+    before the phone.
 
 #### Documentation
 
@@ -2119,17 +2402,25 @@ group, so new files need no project-file edits.
         limits, and Xcode 27.2 with iOS 27.2.1.
     *   **Each tagged install:**
         *   deny the mic permission, then allow it;
-        *   take a call in the middle of tuning;
-        *   connect and disconnect AirPods;
+        *   take a call in the middle of tuning, and decline one;
+        *   if the app is left on "Paused — tap to resume", tap resumes it;
+        *   connect and disconnect AirPods and wired headphones; the app
+            keeps listening on the built-in mic afterwards;
         *   send the app to the background and bring it back;
         *   check that the expiry countdown is shown;
         *   check that the chunk interval is recorded.
     *   **G2 procedure:**
-        *   run `tuner-synth tones` on the VM, then `afplay` each file on the
-            Mac at about 30 cm;
+        *   run `tuner-synth tones` on the VM, then `afplay` each file loud
+            through the Mac's built-in speakers, about 30 cm from the phone;
+        *   before each tone's trials, take a debug capture and replay it
+            with `tuner-trace`: the tone's own frequency must be the
+            strongest component and k must be 1, otherwise the trial is a
+            playback failure;
         *   5 trials per tone, recording the settled reading;
         *   pass at ±2 cents.
-    *   **G1 log:** a dated line per tuning over 7 days.
+    *   **G1 log:** a dated line per tuning over 7 days, with the result of
+        the 5th-fret unison checks (4th fret on G) and the final low E
+        harmonic against open high E.
 *   **Why**: the manual Mac and iPhone checks: what the automated tests can't
     reach (microphone, session, real playing), and the acceptance procedure.
 
@@ -2141,7 +2432,7 @@ group, so new files need no project-file edits.
 ##### 61. `concepts_brief.md` (Unchanged)
 
 *   **Why**: kept as the historical input. Where this design reverses it
-    (automatic detection), Alternative A says so.
+    (automatic detection), Alternative 1 says so.
 
 ### Verification Plan
 

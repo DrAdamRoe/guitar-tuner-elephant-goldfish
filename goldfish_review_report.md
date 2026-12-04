@@ -1,5 +1,22 @@
 # Goldfish Annotated Review Report
 
+**Status: resolved** (applied 2026-12-04, Stage 7 round 1)
+
+**Author decisions:**
+
+*   R2: (b), a provisional lock confirmed by the first settled reading.
+    Option (a) is recorded as Alternative 9.
+*   R9: (b), guided "far below / far above" hints up to
+    `guidedFarLimitCents` (700). Option (a) is recorded as Alternative 7.
+*   R7: tones played loud through the Mac's built-in speakers, about 30 cm
+    from the phone, with no headphones. The capture pre-check is kept.
+*   R16: (a), 5th-fret unisons (4th fret on G) plus the low E 5th-fret
+    harmonic against open high E as the final check.
+
+**Applied:** every PROPOSE FIX item (R1–R47, R49–R51), with the matching
+Implementation Plan entries updated. R48 was declined. Alternatives are now
+numbered 1–28 instead of lettered, because there are more than 26.
+
 **Target:** `docs/designs/freeasinguitar.md` (FeatureRange, lines 1–1120)
 
 **Inputs:**
