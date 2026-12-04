@@ -27,11 +27,13 @@ The app has one screen and two modes.
     it. Guided mode is a string-by-string walkthrough:
     *   it starts on low E;
     *   swipe left for the next string, swipe right for the previous one,
-        with both directions wrapping around;
+        with no wrap-around;
     *   tap a string to jump to it;
     *   a pitch far from the expected string shows "not this string".
 
-    The same button returns to auto mode.
+    One guided pass is enough to get the guitar close enough for auto mode.
+    So swiping left on high E ends the pass and returns to auto mode. The
+    broken-string button also returns to auto mode at any time.
 
 In both modes, each reading shows one of these states:
 
@@ -219,20 +221,7 @@ The problem looks simple, but four parts of it are hard:
     *   Plucking a different string moves the highlight to that string. The
         author never touches the screen.
 
-### CUJ 3: Second pass in auto mode
-
-*   **Given**: the author has tuned all six strings once. Tightening the higher
-    strings has pulled one or more lower strings slightly flat.
-*   **When**: the author plucks each string again.
-*   **Then**:
-    *   Each pluck is measured fresh. Nothing from the first pass is carried
-        over or shown.
-    *   A string that was pulled flat shows a needle below zero. A string that
-        held shows the in-tune mark straight away.
-    *   There is no pass counter and no "done" screen. The app keeps listening
-        until the author closes it.
-
-### CUJ 4: Badly out of tune or new string, using guided mode
+### CUJ 3: Badly out of tune or new string, using guided mode
 
 *   **Given**: a new G string is about 300 cents flat. In auto mode it is
     closer to D3's target than to G3's, so the app shows "D, tune down" or
@@ -243,26 +232,34 @@ The problem looks simple, but four parts of it are hard:
         directly.
     *   Plucking the slack G string shows "not this string" until it is within
         ±200 cents of G3. From there it shows "tune up", then the needle.
-    *   Tapping the broken-string button again returns to auto mode.
+    *   The author can finish the guided pass (CUJ 4), or tap the
+        broken-string button to return to auto mode straight away.
 
-### CUJ 5: Guided walkthrough with wrap-around
+### CUJ 4: One guided pass, then back to auto mode
 
-*   **Given**: guided mode is open on low E.
+*   **Given**: guided mode is open on low E, and the guitar is badly out of
+    tune.
 *   **When**: the author tunes each string and swipes left after each one.
 *   **Then**:
-    *   Each swipe moves the highlight one string higher.
-    *   On high E nothing changes on its own. A swipe left wraps to low E for
-        a second pass, and a swipe right on low E wraps to high E.
-    *   Each reading is measured fresh. There is no pass counter.
+    *   Each swipe moves the highlight one string higher. Swiping right goes
+        back one string. Swiping right on low E does nothing, because there
+        is no wrap-around.
+    *   On high E nothing changes on its own. The author decides when high E
+        is done.
+    *   Swiping left on high E ends the guided pass. The app returns to auto
+        mode with nothing locked, ready for a touch-up pass done by just
+        plucking strings.
+    *   If auto mode still can't place a string, the author taps the
+        broken-string button and runs guided mode again.
 
-### CUJ 6: Wrong string plucked in guided mode
+### CUJ 5: Wrong string plucked in guided mode
 
 *   **Given**: guided mode expects low E.
 *   **When**: the author plucks high E (or any other string).
 *   **Then**: the app shows "not this string". It never shows a needle or
     "in tune".
 
-### CUJ 7: Interruption
+### CUJ 6: Interruption
 
 *   **Given**: the app is listening, in either mode.
 *   **When**: a call comes in, or the author leaves the app and comes back.
@@ -272,7 +269,7 @@ The problem looks simple, but four parts of it are hard:
     *   Afterwards listening restarts in the same mode (and, in guided mode,
         on the same string), with no stale reading shown.
 
-### CUJ 8: Build about to expire
+### CUJ 7: Build about to expire
 
 *   **Given**: the installed build was signed 6 days ago.
 *   **When**: the author opens the app.
@@ -328,8 +325,8 @@ sample rates, `Reading`s, events, effects, and `State`. No Apple types enter
 
 There is one fixed, ordered list of six strings. Each string has a name and a
 target frequency, computed from A4 = 440 Hz in equal temperament: 82.4069,
-110.0000, 146.8324, 195.9977, 246.9417 and 329.6276 Hz. Wrap-around and
-nearest-string search use `count`, so the code never hard-codes the number
+110.0000, 146.8324, 195.9977, 246.9417 and 329.6276 Hz. Guided-mode
+navigation and nearest-string search use `count`, so the code never hard-codes the number
 six.
 
 #### Detector
@@ -465,9 +462,13 @@ because the closest pair of adjacent strings, G3 and B3, is 400 cents apart.
 *   `toggleGuided` from auto mode enters `guided(index: 0)`, which is low E,
     and returns `resetDetector`. From guided mode it returns to
     `auto(locked: nil)`.
-*   Swipes and taps change `index`, wrapping with modulo. They set `display` to
-    `.noSignal` and return `resetDetector`, so no stale reading from the
-    previous string is shown.
+*   Swipes and taps change `index`, with no wrap-around:
+    *   `swipePrevious` on index 0 (low E) does nothing;
+    *   `swipeNext` on the last index (high E) ends the guided pass. It
+        returns to `auto(locked: nil)`, the same as `toggleGuided`.
+
+    A change of string sets `display` to `.noSignal` and returns
+    `resetDetector`, so no stale reading from the previous string is shown.
 *   Readings are classified against the string at `index`.
 
 **Both modes:**
@@ -707,7 +708,8 @@ The suites that back the goals:
     *   The result is the same with random chunk sizes, using a seeded
         generator and printing the seed if a test fails.
     *   The result is the same at any loudness.
-*   **Pure functions:** `reduce` (both modes, the locking rule, the toggle,
+*   **Pure functions:** `reduce` (both modes, the locking rule, the toggle, the guided-pass
+    end on high E, no wrap on low E,
     pausing), `classify`, `matchString`, the SystemEvent mapping, and
     `daysRemaining` have table-driven tests.
 
