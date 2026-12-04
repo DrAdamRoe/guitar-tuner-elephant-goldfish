@@ -1,243 +1,249 @@
-# Stage 9: Implementation Readiness Test, round 1
+# Stage 9: Implementation Readiness Test, round 2 (re-audit)
 
-*   **Target:** `docs/designs/freeasinguitar.md`, DetailedRange lines 1416–2560 (`## Detailed Implementation Plan` to the end).
-*   **Reviewers:**
+*   **Target:** `docs/designs/freeasinguitar.md`, DetailedRange lines 1498–2965 (`## Detailed Implementation Plan` to the end), after the round 1 resolution (commit e2290d5).
+*   **Reviewers** (fresh, no knowledge of round 1):
     *   `egm-implementation-readiness` (implementation-readiness-standard);
     *   `egm-codebase-details` (implementation-readiness-standard);
     *   `egm-style` (persona only).
-*   **Context:** `concepts_brief.md`. All three reviewers completed, and none failed.
+*   **Context:** `concepts_brief.md`. All three reviewers completed; none failed.
+*   **Re-audit cap:** this is the one allowed Stage 9 re-audit. There will be no round 3.
 *   **Raw totals:**
 
-    | Reviewer | Blocker | Major | Nit |
-    |---|---|---|---|
-    | readiness | 2 | 17 | 15 |
-    | codebase | 2 | 14 | 13 |
-    | style | 0 | 9 | 15 |
+    | Reviewer | Blocker | Major | Nit | Verdict |
+    |---|---|---|---|---|
+    | readiness (IR) | 0 | 13 | 20 | ready with fixes |
+    | codebase (CD) | 0 | 20 | 14 | not ready (needs revision) |
+    | style (ST) | 0 | 8 | 16 | — |
 
-*   **Verdict:** two reviewers say **not ready**.
-    *   The TunerCore part (entries 7–19) is close.
-    *   The iOS layer, the Mac test harness and the signal/scenario tooling still leave behaviour-changing decisions to the implementer.
-    *   Several Swift 6 compile errors are predictable now.
+*   **Consolidated:** 0 Blockers, 29 Majors (S2-M1 to S2-M29), nits grouped below.
+*   **Compared with round 1:** round 1 had 3 Blockers and 25 Majors. All three Blockers are gone. Most round 2 Majors are a level deeper than in round 1:
+    *   build order between milestones;
+    *   Swift 6 isolation details;
+    *   exact Xcode steps;
+    *   test-harness determinism.
 
-The two technical reviewers agree on most issues, so duplicates are merged below. Each item lists every source ID:
+    No reviewer asks for a new design direction. Every item is a local edit to the plan.
 
-*   `IR-` for implementation readiness;
-*   `CD-` for codebase details;
-*   `ST-` for style.
+## Blockers
 
-The 10 open items from the Stage 8 re-audit (NM1, NM2, NN1–NN8) and the deferred Stage 5 items (IC-4, ZO-4, ZO-5, ZO-6, ZO-8) are listed at the end. They will be resolved in the same pass.
+None.
 
----
+## Major
 
-## 🔴 Blockers
+### Build phasing
 
-### S9-B1: Debug-only tools against a slow Debug detector
+**S2-M1. Milestone 1 can't build** (CD-M1, IR-M1; lines 1508, 1611–1615).
+*   `Package.swift` declares the `tuner-trace` and `tuner-synth` targets in milestone 1, but their `main.swift` files arrive in milestone 2.
+*   SwiftPM rejects a target with no sources.
+*   **Fix:** stub `main.swift` files in milestone 1, or add the targets in milestone 2.
 
-*   **Sources:** IR-B1, CD-B2 (part), ST-M6.
-*   **Where:** 2377, 2392, 2531, 2489–2506; spec 1364–1366.
-*   **Problem:**
-    *   The overlay, the capture and `FileAudioSource` exist only under `#if DEBUG`.
-    *   The device checklist, the G2 pre-check, Q1 and the "no dropped chunks" budget all need them on the phone.
-    *   The Verification Plan says tagged installs are Release builds, which have none of them.
-    *   In Debug, Xcode builds TunerCore at -Onone, which is 10–50× slower. The detector would fall behind, drop chunks and never settle, on the phone and in the Simulator UI tests.
-*   **Fix options:**
-    *   **(a)** A custom compilation condition (for example `DEVTOOLS`) set in both configurations, with tagged installs and UI tests in Release.
-    *   **(b)** TunerCore optimised in every configuration, for example `.unsafeFlags(["-O"], .when(configuration: .debug))` for the local package. Verify this in milestone 3.
+**S2-M2. Milestone 3 needs files assigned to milestone 5** (CD-M2, IR-M2).
+*   `TunerView` uses `StringRow`, `Readout`, `ExpiryLabel` and the `BrokenString` asset.
+*   Entry 41 step 7 adds a test-audio folder that doesn't exist yet.
+*   The stream test in `PipelineTests` needs a WAV.
+*   "Only the needle states wired" is undefined.
+*   **Fix:** move entries 49–51, 55, 56 and 66 into milestone 3 (milestone 5 then finishes behaviour and tuning), or list each stub exactly. Name the stream test's input.
 
-    Fix line 2531 to match whichever option is chosen.
+### Concurrency and determinism
 
-### S9-B2: The Mac pipeline tests can't be deterministic
+**S2-M3. Detector resets can arrive out of order** (CD-M11, IR-M3).
+*   Each `resetDetector` starts an unstructured `Task`. If epoch 1 lands after epoch 2, every later reading is stale and the screen sticks on "Play a string".
+*   **Fix:** `reset(epoch:)` ignores an epoch no greater than the current one. Add a test that applies resets out of order.
 
-*   **Sources:** IR-B2, CD-B2, CD-M10.
-*   **Where:** 2235–2236, 2278–2287, 2433–2439, 2467–2468.
-*   **Problem:**
-    *   `AsyncStream` has no backpressure. `FileAudioSource` running as fast as possible into `.bufferingNewest(16)` overwrites chunks, and the `seq` gaps then reset the detector again and again.
-    *   "Send UI events at their sample offsets" has no mechanism.
-    *   The async `resetDetector` lets readings already in flight land after a mode change.
+**S2-M4. `PipelineTests` is not deterministic as written** (IR-M4, ST-M1).
+*   The plan doesn't say whether `consume` awaits `deliver`.
+*   The reset that `send` starts runs at an arbitrary point between chunks.
 *   **Fix:**
-    *   Give the file source backpressure: either `.unbounded` buffering, or wait on `yield`'s `.enqueued(remaining:)` result.
-    *   Make the source stop at each event offset and expose an awaitable "reached offset" signal.
-    *   For stale readings, see S9-M3.
+    *   `consume` awaits `deliver` inline.
+    *   `TunerModel` keeps its effect tasks and offers `waitForEffects() async`.
+    *   Tests await it after each `send`.
 
-### S9-B3: The Xcode project won't be at the paths the plan uses
+**S2-M5. No shared Detector → `reduce` harness** (CD-M5, IR-M5).
+*   Five places re-implement the loop: `tuner-trace`, `ScenarioTests`, G3, G4/G5/lock and `PipelineTests`.
+*   None of them says how to apply `resetDetector(epoch)`. Without that, every reading is stale.
+*   None says whether an event inside a chunk applies before or after that chunk.
+*   **Fix:** add a public `PipelineRunner` to `TunerTestSupport` that does the following:
+    *   sends `appLaunched` and `permissionGranted`;
+    *   applies `resetDetector`;
+    *   tags readings with the current epoch;
+    *   applies each event before the first chunk starting at or after its offset;
+    *   returns the displays.
 
-*   **Sources:** CD-B1, IR-M11.
-*   **Where:** 2153–2163, 1470, 2127, 2149–2151, 2188–2454.
-*   **Problem:** saving a new project "in `App/`" creates `App/FreeAsInGuitar/FreeAsInGuitar.xcodeproj`, with sources in `App/FreeAsInGuitar/FreeAsInGuitar/`. Every App path and script would then be wrong.
-*   **Fix:** exact steps:
-    1. Save into the repository root with "Create Git repository" off.
-    2. Rename the generated folder to `App/`.
-    3. List the resulting paths.
+    Every Linux suite and `tuner-trace` use it.
 
-    (CD rated this a Blocker and IR a Major; kept as a Blocker.)
+**S2-M6. The `nonisolated` list is incomplete, and approachable-concurrency settings aren't pinned** (CD-M12, IR-M6, IR-N12).
+*   The list leaves out `Delivered`, the pace enum and the test stub source.
+*   `SWIFT_APPROACHABLE_CONCURRENCY` isn't fixed.
+*   The UI test target under main-actor default isolation may clash with `XCTestCase`.
+*   **Fix:**
+    *   extend the list;
+    *   pin `SWIFT_APPROACHABLE_CONCURRENCY` on all targets;
+    *   give the UI test target nonisolated default isolation, with `@MainActor` on each test.
 
----
+**S2-M7. Locking in `AudioInput` can deadlock and won't compile as stated** (CD-M7).
+*   The engine and observer tokens aren't `Sendable`.
+*   Holding the lock across AVFoundation calls can deadlock with the tap thread.
+*   **Fix:**
+    *   keep `seq` in its own `OSAllocatedUnfairLock<Int>`;
+    *   hold the state lock only to swap references;
+    *   use `init(uncheckedState:)` and `withLockUnchecked`;
+    *   `import os`.
 
-## 🟡 Majors
+**S2-M8. Calling the main-actor `onSystemEvent` from nonisolated code is left open** (CD-M9, IR-N10).
+*   **Fix:**
+    *   Observers use `MainActor.assumeIsolated`.
+    *   `audioStartFailed` is sent with `Task { @MainActor in … }`, so it doesn't re-enter `send`.
+    *   Register the configuration observer after `engine.start()`.
 
-### Swift 6 and concurrency
+**S2-M9. Circular construction at the composition root** (CD-M10, IR-N9).
+*   The source needs the callback at init, and the model needs the source.
+*   **Fix:**
+    *   an `EventForwarder` with a weak `model`, set after construction;
+    *   objects held in `@State` in the App;
+    *   put the lifecycle wiring in the same place as the Technical Plan does.
 
-*   **S9-M1** (CD-M3): public core value types need explicit `Equatable, Sendable`: Phase, ReadingDebug, Mode, Lock, Listening, Event, Effect and TunerState. Otherwise Swift 6 builds fail on Linux.
-*   **S9-M2** (IR-M1, CD-M7): default main-actor isolation in the app target would isolate `AudioSource`, `AudioMessage`, `FileAudioSource` and `makeAudioSource`, which breaks conformance.
-    *   **Fix:** set `SWIFT_VERSION = 6` and `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` explicitly, and mark the audio types `nonisolated`.
-    *   Give the exact type of `onSystemEvent` and who sets it.
-*   **S9-M3** (IR-M3, CD-M9): stale readings after `resetDetector`.
-    *   **Fix:** an epoch. `reset(epoch:)` tags each delivered reading, and `reduce` or the model drops readings from older epochs. `send` stays synchronous and spawns one `Task` per reset.
-*   **S9-M4** (IR-M1, CD-M6): name the lock. `Mutex` needs iOS 18, so use `OSAllocatedUnfairLock` for `AudioInput` and `FileAudioSource`.
-*   **S9-M5** (CD-M4, IR nit): the math wrappers named `log2` and `exp2` call themselves, and `log10` is missing.
-    *   **Fix:** call `Glibc.log2` or `Darwin.log2` by full name, or rename the wrappers, and add `log10`.
+### Detector and test specs
 
-### Audio layer
+**S2-M10. Detector time units and edge cases** (CD-M6, IR-M12, ST-N10).
+*   "Minus infinity" doesn't fit an `Int` sample clock.
+*   Times in seconds are compared with sample counts.
+*   `min(rmsHistory)` is undefined when the history is empty.
+*   It isn't said whether loudness is tracked while the buffer fills.
+*   **Fix:**
+    *   `onsetClock: Int?`, where `nil` means "long ago";
+    *   convert the constants to samples in `init`;
+    *   no onset while the history is empty;
+    *   no hops until the buffer is full;
+    *   "counts as past `settleSkipSeconds`".
 
-*   **S9-M6** (IR-M14, CD-M5, CD-N3, CD-N4): the `AudioInput.start()` order is wrong, and an invalid input format crashes with an uncatchable Objective-C exception.
-    *   **Fix:** use this order: session → preferred input → activate → new engine → `inputNode.outputFormat(forBus: 0)` → guard on the format → tap → `prepare` → `start`.
-    *   Observe the configuration-change notification with `object: engine` and re-register it for each new engine.
-    *   `audioStartFailed` tears down a half-started engine.
-*   **S9-M7** (IR-M12, CD-M8): the hosted unit tests launch the real app and microphone.
-    *   **Fix:** when `XCTestConfigurationFilePath` is set, show an inert view and skip the wiring.
-*   **S9-M8** (IR-M13): the composition wiring is unspecified:
-    *   the `TunerModel` initialiser;
-    *   who starts `AnalysisActor.run`;
-    *   how `droppedChunks`, the sample rate and the chunk interval reach the overlay;
-    *   how the chunk interval is computed.
-*   **S9-M9** (IR-M17, CD-N5): no event produces `openSettings`.
-    *   **Fix:** add `openSettingsTapped`, and open the URL properly.
+**S2-M11. G4 and G5 allowed-state lists leave out `.waiting` and `.settling`** (IR-M9). A literal implementation fails every case. **Fix:** state forbidden states instead.
 
-### Detector and core
+**S2-M12. G4 and G5 inputs are underspecified** (IR-M10).
+*   **Fix:**
+    *   G4 offset grid × the six harmonic profiles;
+    *   G5 through `Detector` → `reduce`, with its profile;
+    *   `phoneLike` defaults: h4–h8 at −20 dB, 48 kHz, 2.5 s, −20 dBFS, noise −70 dBFS.
 
-*   **S9-M10** (IR-M4, Stage 8 NN6, ST-N6): gaps in the detector pseudocode:
-    *   RMS must come back even when there is no pitch, and the span it covers is undefined;
-    *   the initial value of `onsetClock` is not given;
-    *   the ring buffer capacity is not given, nor what `process` returns before the buffer is full;
-    *   what `reset()` clears is not listed;
-    *   the `minLag`/`maxLag` rounding is not given;
-    *   there is no public `pluckID` accessor;
-    *   the pseudocode names don't match the declared names.
-*   **S9-M11** (IR-M2): "waiting" and "no signal" contradict each other. Silence after launch would replace "play a string" with "No signal" within one hop.
-    *   **Fix:** the detector returns no reading until it has produced a pitched one since `init` or `reset()`.
-*   **S9-M12** (IR-M9): the performance budget (about 2.8 G multiply-adds in under 1 s) is unlikely to be met by a naive scalar loop.
-    *   **Fix:** specify the inner loop, for example `SIMD8<Float>` accumulators over unsafe buffer pointers.
+**S2-M13. G3's ±0.5-cent check conflicts with its signal** (IR-M11).
+*   Inharmonicity and the leftover glide make a correct detector read 0.3–0.6 cents sharp.
+*   **Fix:** check accuracy with B = 0 and no glide, or loosen the check to ±1 cent. Check every settled reading from 0.75 s onward.
 
-### Tests and tooling
+**S2-M14. The G4 table's "4th 30 dB above the rest" row contradicts "the rest are −20"** (ST-M7). **Fix:** h5–h8 are −30 in that row.
 
-*   **S9-M13** (IR-M8, CD-M1, ST-M9): swift-testing in this toolchain has no tag filter on the command line, only `--filter` and `--skip` on names.
-    *   **Fix:** a separate `TunerCoreSlowTests` target, or an environment-gated trait (`TUNER_FULL=1`).
-*   **S9-M14** (IR-M5): the signal generator can't express:
-    *   pitch ramps;
-    *   attack transients;
-    *   peg-turning noise;
-    *   a missed onset.
+**S2-M15. "The parabola beats whole-lag precision" is not measurable** (ST-M8). **Fix:** error below 0.1 cents and below the whole-lag error.
 
-    The glide and decay definitions, the harmonic count and levels, and the harmonic phases are also left open.
-*   **S9-M15** (IR-M6, CD-M11, CD-M12): the scenario types aren't Codable:
-    *   tuples, −∞ and `Display` can't be encoded;
-    *   the matching rule is subsequence in one place and exact in another;
-    *   the JSON comparison is undefined;
-    *   the WAV format contradicts the writer.
+**S2-M16. `.fullTier` won't compile on suites or with dot syntax** (CD-M3, IR-N1). **Fix:** `extension Trait where Self == ConditionTrait { static var fullTier: Self … }`, with `import Foundation` in `Tags.swift`.
 
-    Overlaps Stage 5 ZO-4.
-*   **S9-M16** (IR-M7, CD-N10): the UI tests have no accessibility identifiers, no exact strings, and no mapping from scenario to WAV or timing for CUJ 3. The broken-string button's label is missing from entries 48 and 50.
-*   **S9-M17** (CD-M13, ST-M8): the Xcode dialog steps are outdated:
-    *   the testing system is now a pop-up ("Swift Testing with XCTest UI Tests");
-    *   "Storage: None" replaces the Core Data option;
-    *   folder references now go through synchronized folders.
+**S2-M17. `TunerTestSupport` APIs aren't `public`** (CD-M4). Other modules can't see them. **Fix:** mark every API used outside the module `public`.
 
-    The resource lookup call is also not stated.
-*   **S9-M18** (CD-M14, IR nit, IR-M16): the file boundary isn't exact:
-    *   `scripts/` should list each script;
-    *   `mac-check.log`, `project.pbxproj` and the deleted template files are missing;
-    *   item 42 should be Modify;
-    *   the test files need full paths;
-    *   captures can't be pushed while `.gitignore` excludes them.
-*   **S9-M19** (IR-M10): milestones aren't mapped to file entries, the milestone-3 interim view is undefined, and goal suites written before the detector conflict with the pre-commit hook.
-    *   **Fix:** use `.disabled(...)` until milestone 2.
-*   **S9-M20** (CD-M2, ST-M5, IR nit): "Warnings as errors" isn't configured.
-    *   **Fix:** add `.treatAllWarnings(as: .error)` to each target.
+### Xcode project and iOS layer
 
-### Accuracy of claims (style)
+**S2-M18. UI-test clips are undefined; bundling uses outdated Xcode wording** (IR-M13, CD-M13, IR-N13, ST-N16).
+*   Clip names, contents and leading silence aren't given.
+*   Expected states have no minimum hold time.
+*   "Create folder references" is old dialog wording, and a synchronized folder flattens files into the bundle.
+*   **Fix:**
+    *   add a clip table;
+    *   one bundling mechanism, with a stated lookup;
+    *   `EXCLUDED_SOURCE_FILE_NAMES = *.wav` for Release, checked by inspecting a Release `.app`.
 
-*   **S9-M21** (ST-M1): "No network is needed on the phone" is wrong: wireless debugging and trusting the developer certificate need one.
-*   **S9-M22** (ST-M2, Stage 6 #15): the Stage 2 workflow steps don't match `mac-check.sh`.
-*   **S9-M23** (ST-M3, IR nit): "never literal numbers" is contradicted by the tests' literal bands and gaps.
-    *   **Fix:** narrow the rule, and express the bands through the constants.
-*   **S9-M24** (ST-M4, IR nit): "every function has a direct test" doesn't hold, because there are no `RingBuffer` tests.
-*   **S9-M25** (ST-M7): "Xcode 27.2 with iOS 27.2.1" needs to be recorded in the design as the author's answer, with the date.
+**S2-M19. Readout accessibility label and value contradict each other** (ST-M6, IR-M7). **Fix:**
+*   The label is the state text. UI tests read it.
+*   The value is the throttled spoken update.
+*   Give the exact strings (singular "1 cent", "in tune").
+*   Change the Technical Plan to match.
 
----
+**S2-M20. No remedy if `TunerCore` is linked twice** (CD-M16, IR-M8).
+*   **Fix:**
+    *   link only `TunerTestSupport` to the test target, with `@testable import FreeAsInGuitar`;
+    *   if duplicate warnings remain, make the `TunerCore` product `.dynamic`.
 
-## 🟢 Nits (summary)
+**S2-M21. `AVAudioSession` order** (CD-M8). Apple documents `setPreferredInput` after activation. **Fix:** category and mode → `setActive(true)` → `setPreferredInput(builtInMic)`.
 
-**Readiness reviewer:**
+**S2-M22. The microphone key may create a conflicting `Info.plist`** (CD-M14). **Fix:** use the build setting `INFOPLIST_KEY_NSMicrophoneUsageDescription`.
 
-*   Readings are ignored before `.listening`, so tests must send launch and permission events first.
-*   The resampling-test method is not specified.
-*   The tag script doesn't handle a second build on the same day.
-*   Simulator selection is not specified.
-*   CaptureExporter: choose between ShareLink and UIActivityViewController, and specify the device identifier.
-*   The "unclear" text differs between sections.
-*   When ExpiryLabel recomputes is not specified.
-*   It is not stated whether mode changes act while paused.
-*   Quantisation of the scenario audio is not addressed.
-*   Tool defaults are not specified.
+**S2-M23. Scheme not shared; template files missing from the file list** (CD-M15, IR-N14). **Fix:**
+*   share the scheme;
+*   list `xcshareddata/xcschemes/FreeAsInGuitar.xcscheme`, the workspace data, and the template's asset catalogue files as Create (by Xcode).
 
-**Codebase reviewer:**
+**S2-M24. Previews can't be built as described** (CD-M19). **Fix:** `TunerView(state:send:)`, plus a thin wrapper that reads the model. Previews pass fixed states and a no-op `send`.
 
-*   The `hz(_:offsetCents:)` name clashes with existing properties and parameters.
-*   `@testable import` is not stated.
-*   The `scenePhase` mapping is not given (also Stage 8 NN1).
-*   `AVAudioFile.close()` needs iOS 18.
-*   The simulator should be picked from `simctl` JSON with an exact destination.
-*   The ring buffer capacity is not given; `#filePath` should be used for the JSON.
-*   `swift-format` exists and could be the linter.
-*   TunerCore may be linked twice into the test process.
+**S2-M25. `debugNextAudio` may be unreachable from UI tests** (CD-M20, IR-N11). **Fix:**
+*   `.opacity(0.01)` at 1×1 pt, with `.accessibilityIdentifier`;
+*   reached through `(source as? FileAudioSource)?.playNextFile()` under `#if DEBUG`.
 
-**Style reviewer:**
+### Scripts and workflow
 
-*   "No file contains code" wording.
-*   "Head start" wording.
-*   "Every change goes through three stages" is too broad.
-*   "Push message" should be "commit message".
-*   An awkward sentence in the k explanation.
-*   "Exact" timing claims need qualifying.
-*   The file 18 stub.
-*   "Only entry point" overstates.
-*   The direction of the A4 ↔ E4 arrow is unclear.
-*   Filler words ("really").
-*   "No correct answer" is vague.
-*   It is not stated whether the test-audio folder ships in Release.
-*   "No logic" is overstated.
-*   Formatting.
+**S2-M26. `pre-push` ignores the refs git passes it and misses some triggers** (CD-M17, IR-N16). **Fix:**
+*   read `<local sha> <remote sha>` from stdin;
+*   when the remote sha is zero, diff against `origin/main`;
+*   also trigger on `Tests/` and `Package.swift`.
 
----
+**S2-M27. The toolchain lookup exists only in `test.sh`** (CD-M18, IR-N15). **Fix:** a shared `scripts/swift-env.sh` (a new entry), sourced by every script that calls `swift`.
 
-## Carried over from Stage 8 (re-audit) and Stage 5
+**S2-M28. The `-O` flag and the milestone 3 check are stated as fact, with no pass condition** (ST-M2, ST-M3, CD-N11, CD-N12).
+*   **Fix:**
+    *   say "requests `-O`; milestone 3 confirms";
+    *   pass condition: 60 s of ringing, 0 dropped chunks, interval within ±10 % of the median, and `-O` in the Xcode build log;
+    *   also check on Linux with the performance test in debug;
+    *   align the NFR text "60 s release-build run" with Debug installs.
 
-| ID | Summary |
-|---|---|
-| NM1 (Major) | The subharmonic check can fire only when the dip at L lies between 0.1 and 0.15. State the trade-off, test `octaveCheckMargin < yinThreshold`, and add a strongly-dominant-harmonic G4 case. |
-| NM2 (Major) | The G2 level check discards the harmonic-rich low E, and the outcome of a failure is undefined. Noise bins fall below 0 Hz (also IR-M15). |
-| NN1 | The `scenePhase` mapping: only `.background ↔ .active` should send events, and `.inactive` should be ignored. |
-| NN2 | A resume keeps the auto-mode lock. Any `resetDetector` should also clear the lock. |
-| NN3 | The Technical Plan's step 3 should say "local minimum of the first dip below the threshold". |
-| NN4 | Record that a re-pluck shows "listening…" for about 250–350 ms. |
-| NN5 | Alternative 8's reason also applies to the chosen rule. Reword it, or require a minimum number of frames before the first match. |
-| NN6 | RMS should be independent of the pitch result (merged into S9-M10). |
-| NN7 | Leftover lock wording at 1984 and 101. |
-| NN8 | The file 18 stub, and file 9's "only place" claim. |
-| IC-4 | The Mac stage is triggered and reported by hand. |
-| ZO-4 | The scenario-WAV pipeline (overlaps S9-M15). |
-| ZO-5 | The Mac commits `mac-check.log` and `BuildInfo`. |
-| ZO-6 | The `RingBuffer` "never allocates" claim; the capture buffer is a second ring buffer. |
-| ZO-8 | The pre-commit hook runs the release tier, triggered by a list of file names. |
+**S2-M29. Two overclaims** (ST-M4, ST-M5).
+*   "Every change goes through three stages": Stage 3 runs only for tagged installs.
+*   "Every CUJ step is a row in `ReduceTests`": expiry and the audio session are tested elsewhere.
+*   **Fix:** reword both as the style reviewer proposes.
 
-## Checked and found correct (codebase reviewer)
+## Nits (grouped)
 
-*   `AVAudioApplication.requestRecordPermission`, the session category and mode, and `setPreferredInput`.
-*   The interruption, engine-configuration and media-reset notifications.
-*   `AsyncStream` `.bufferingNewest`.
-*   `isIdleTimerDisabled`.
-*   Reading `embedded.mobileprovision` through `PropertyListSerialization`.
-*   `DragGesture`, `#Preview` and `waitForExistence`.
-*   The `xcodebuild` flags.
-*   `swiftLanguageModes: [.v6]`.
-*   The semitone offsets.
+*   **Core:**
+    *   `floor`/`ceil` aren't visible in `YIN.swift`; use `.rounded(.down/.up)` (CD-N1).
+    *   Constants need explicit types: `Double`, except a few `Int`s (IR-N2).
+    *   `copyLatest` when `n > count`, and replace or append (CD-N10, IR-N7).
+    *   `process` splits large chunks at hop boundaries (IR-N6).
+    *   `tap(index)` on the current string, or out of range, is ignored (IR-N4).
+    *   `MathTests` tolerance of 1e-9 (CD-N13, IR-N8).
+    *   "A goal-G4 case" (IR-N17).
+    *   `Scenario.mode` duplicates the explicit steps (IR-N18).
+    *   Settle wording (ST-N9).
+    *   "Its correctness is tested in YINTests; its speed by the performance test" (ST-N8).
+*   **App:**
+    *   The broken-string button's label differs from the Technical Plan (IR-N3).
+    *   Clear the capture buffer on a sample-rate change, and `FileAudioSource` `hostTime` (CD-N9, IR-N5).
+    *   `ShareLink` instead of `UIActivityViewController` (CD-N7).
+    *   Skip wiring under `XCODE_RUNNING_FOR_PREVIEWS` (CD-N8).
+    *   `any AudioSource` (CD-N14).
+    *   "Build expires today" in both places (ST-N12).
+    *   Repeated `audioStartFailed` text (ST-N16).
+    *   "the seam" (ST-N16).
+    *   "small JSON note" (ST-N16).
+    *   "none of which can run on Linux" (ST-N16).
+*   **Xcode and scripts:**
+    *   `SWIFT_VERSION` shows as "Swift 6" in the UI (CD-N2).
+    *   `jq` for `simctl -j`, and check the runtime is downloaded (CD-N3, IR-N14).
+    *   Exact hook install, or `core.hooksPath` (CD-N4).
+    *   swift-format config and a format-before-lint step (CD-N5).
+    *   `git push origin HEAD refs/tags/<tag>` (CD-N6).
+    *   Cap `mac-check.log` (IR-N14).
+    *   Fail `make-test-audio.sh` above 3 MB (ST-N13).
+    *   "Target: under one minute" (ST-N14).
+    *   Drop a repeated sentence in `pre-push` (ST-N15).
+*   **Checklist and docs:**
+    *   Date the toolchain install (ST-N2).
+    *   Trailing whitespace in the diagram (ST-N3).
+    *   Wording (ST-N4, ST-N5, ST-N11).
+    *   Move the Wi-Fi note to First install (ST-N6).
+    *   RingBuffer "Why" (ST-N7).
+    *   "Entries 31–34 (suites G3, G4, G5, lock)" (ST-N1).
+    *   Speaker volume at 100 %, and the right string in G2 (ST-N16).
+    *   Record the chunk interval in the install notes (ST-N16).
+    *   A numbering pointer under Target Files (ST-N16).
+    *   Entry 70's reference (ST-N16).
+    *   Per-trial reading and the denied-permission text (IR-N19).
+    *   A 50 MB cap on `debug-captures/` (IR-N20).
+
+## Verdict
+
+**Ready with fixes.**
+*   There are no Blockers and no design-direction changes.
+*   The 29 Majors are local edits. Without them, an implementer would hit compile failures (S2-M1, M2, M7, M16, M17), flaky or failing tests (S2-M3, M4, M5, M11, M13), or choices left open.
+*   The re-audit cap is reached, so these fixes would be applied without another review round.
