@@ -31,11 +31,12 @@ How it is built:
   Silicon Mac. It is installed on the iPhone using Xcode's free personal
   signing.
 
-Success means:
+Success means (revised in round 2, see "Success criteria, revised"):
 
-* Readings agree with a reference tuner to within ±2 cents on all six strings,
-  on the author's iPhone in their room, measured after the note has settled.
-* The author uses the app instead of their old tuner app.
+* With generated reference tones at the six target pitches, the app reads
+  within ±2 cents on the author's iPhone, measured after the note settles.
+* After tuning with the app, the guitar sounds in tune to the author, and
+  they use the app instead of their old tuner app.
 
 A cent is 1/100 of a semitone. It is a frequency ratio, so ±2 cents is the
 same relative accuracy on every string: ±0.10 Hz at low E (82.41 Hz) and
@@ -288,7 +289,8 @@ The rest of the design supports that function:
     route changes, and backgrounding.
   * Debug tools: capture to WAV, raw Hz/cents overlay.
   * Install with Xcode free personal signing.
-  * Accuracy: within ±2 cents of a reference tuner after the note settles.
+  * Accuracy: within ±2 cents on generated reference tones after the note
+    settles; in tune by ear in real use.
 * **Out-of-Scope Non-Goals:**
   * Other tunings, tuning picker, A4 calibration setting.
   * Electric guitar, audio interfaces, clip-on input, noisy rooms.
@@ -368,8 +370,7 @@ The rest of the design supports that function:
 * Installation via Xcode free signing; the old app stays installed until one
   full 7-day cycle passes.
 * Three display zones plus no-signal (thresholds still open).
-* No GPL code; permissive open source licence to be chosen before the first
-  public commit. aubio's command-line tool is used only as a dev-time test
+* No GPL code; MIT licence. aubio's command-line tool is used only as a dev-time test
   oracle.
 * A Mac-run test target covers the iOS audio adapter and an end-to-end WAV
   test; core tests run on Linux.
@@ -386,24 +387,75 @@ The rest of the design supports that function:
 5. Interaction: string row, swipe, tap, zones, states.
 6. Accuracy test against the reference tuner; daily use.
 
-**Open questions for the author before `/egm-draft`:**
+### Open questions, sorted
 
-1. Zone thresholds: needle range, direction-only range, "not this string"
-   boundary, and the "in tune" tolerance.
-2. YIN or McLeod/MPM; window size (2048 or 4096 samples at 48 kHz) and hop.
-3. Numeric definition of "settled"; latency target.
-4. Which reference tuner, its accuracy, and how many trials per string.
-5. Swipe directions; does back from low E wrap to high E; does a tap reset the
-   pass; show the pass number?
-6. Do WAV capture and the debug overlay go into the first iOS milestone?
-7. Core shape: a state function plus detector, or only two pure functions?
-8. UI work through SwiftUI Previews only, or also Mac/Simulator runs?
-9. A macOS CI runner to compile the iOS target? It costs metered minutes on a
-   private repo.
-10. Pinned versions: Swift toolchain, Xcode, minimum iOS (17 suggested), and a
-    permanent bundle ID.
-11. Which built-in mic (bottom, front, back), or the system default?
-12. Which licence: MIT or Apache-2.0? (Apache-2.0 adds an explicit patent
-    grant; MIT is shorter.)
-13. How closely must our detector agree with the `aubiopitch` oracle on the
-    fixtures for a test to pass (e.g. ±0.5 cents on settled frames)?
+**Decided by the author (round 2):**
+
+* **Licence:** MIT.
+* **Bundle ID:** based on the name `elephant-goldfish-guitar-tuner`. Apple
+  bundle IDs use reverse-domain form, so the working value is
+  `com.dradamroe.elephant-goldfish-guitar-tuner`, using the author's GitHub
+  handle as the prefix. Confirm or change the prefix before the first device
+  install. After that it is permanent.
+* **Reference for the accuracy test:** the author's ears. This changes the
+  success criteria; see "Success criteria, revised" below.
+
+**Defaults (taken unless they feel wrong in use):**
+
+* Swipe left = next string, swipe right = previous. Both wrap around (back
+  from low E goes to high E). Tapping a string does not reset the pass. No pass
+  counter.
+* WAV capture and the debug overlay (Hz and cents to 0.1) are part of the
+  first iPhone build.
+* Core shape: a pure state function `(state, event) -> state` plus the
+  detector. No detector protocols or plugin layers.
+* UI work uses SwiftUI Previews with a fake audio source. No Mac or Simulator
+  runs.
+* No macOS CI for now. Revisit if manual Mac round trips get slow.
+* Minimum iOS 17. Use the default built-in mic unless recordings show a
+  problem.
+* YIN, not McLeod/MPM, to match the aubio oracle.
+
+**Decided by measurement in milestone 4 (deliberately open; do not guess in
+the design doc):**
+
+* Zone thresholds (needle, direction-only, "not this string") and the in-tune
+  tolerance.
+* Window size and hop.
+* Numeric definition of "settled", and the latency target.
+* How closely our detector must agree with the `aubiopitch` oracle on settled
+  frames (starting target: ±0.5 cents).
+* Whether a specific built-in mic works better than the default.
+
+**Checked by the agent:**
+
+* The VM is Debian 13 (trixie), x86_64. No Swift toolchain, swiftly, or Docker
+  is installed yet. Swift's official install targets list Debian 12, so
+  installing a working Swift 6 toolchain here is the first task of
+  milestone 1. If it fails, the fallback is a Swift Docker image, which means
+  installing Docker on the VM.
+* `aubio-tools` 0.4.9 (which provides `aubiopitch`) is available from Debian's
+  package archive.
+* Still to pin when the Mac side starts: the Xcode version and the iPhone's
+  iOS version, so the Linux Swift version can match Xcode's.
+
+### Success criteria, revised
+
+Ears can't check ±2 cents. Under good conditions, people notice pitch
+differences of a few cents between two tones, and much less reliably on a
+single plucked note. So "within ±2 cents of my ears" can't be measured. The
+criteria split in two:
+
+1. **Detector accuracy (objective):** play generated tones at exactly the six
+   target frequencies from a second device, for example the Mac with `sox` or
+   a tone-generator page. The iPhone app reads each within ±2 cents after
+   settling, in the author's room. Also: the detector is within ±0.5 cents on
+   the synthetic and recorded test files on Linux.
+2. **Real use (by ear):** after tuning with the app, the guitar sounds in tune
+   to the author. Check with chords, fretted unisons (5th fret against the
+   next open string, 4th fret on G against open B), and harmonics. Then the
+   author uses the app instead of the old one through at least one 7-day
+   signing cycle.
+
+Speaker playback has weak bass, which removes much of low E's fundamental. That
+makes criterion 1 also test the octave-error handling from Analysis 1.
