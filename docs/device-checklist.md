@@ -69,6 +69,10 @@ NG9): its microphone and audio path aren't the phone's.
 
 1.  In Xcode, choose the **FreeAsInGuitar** scheme. In the destination menu
     next to it, choose **My Mac (Designed for iPhone)**. Press ⌘R.
+    If it is listed under "Incompatible" as "My Mac (mismatched
+    platform)", add **Mac (Designed for iPhone)** under the app target's
+    General → Supported Destinations (a project made from the
+    Multiplatform template lacks it).
 2.  Allow microphone access when macOS asks.
 3.  Check:
     - [ ] the minimal screen appears (string, Hz, cents, state);
