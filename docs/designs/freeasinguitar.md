@@ -2861,8 +2861,10 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
     *   `messages` buffers `.bufferingNewest(analysisQueueDepth)` at
         real-time pace, like the microphone, and `.unbounded` at
         `.asFastAsPossible`, so a slow consumer loses nothing.
-    *   `start()` launches a task that reads each file with `AVAudioFile`,
-        converts it to mono float32, and yields 1024-sample `.chunk`
+    *   `start()` launches a task that reads each file with `AVAudioFile`
+        (in a loop until the end of the file: in the Simulator, one read of
+        the whole length came back 768 frames short), converts it to mono
+        float32, and yields 1024-sample `.chunk`
         messages in order, numbered by `seq`, with `hostTime =
         mach_absolute_time()` at the moment each chunk is yielded. At
         real-time pace it sleeps for each chunk's duration. After `stop()`,

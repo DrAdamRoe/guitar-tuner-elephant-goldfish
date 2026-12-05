@@ -145,18 +145,30 @@
       }
     }
 
-    /// Reads a file as mono float32 (channel 0).
+    /// Reads a file as mono float32 (channel 0). Reads in a loop until the
+    /// file's end: one `read(into:)` of the whole length came back short in
+    /// the Simulator (95232 of 96000 frames, a multiple of 1024).
     private static func load(_ url: URL) -> ([Float], Double)? {
       do {
         let file = try AVAudioFile(forReading: url)
         let format = file.processingFormat  // deinterleaved float32
-        let frames = AVAudioFrameCount(file.length)
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else {
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8192) else {
           return nil
         }
-        try file.read(into: buffer)
-        guard let channel = buffer.floatChannelData?[0] else { return nil }
-        let samples = Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+        var samples: [Float] = []
+        samples.reserveCapacity(Int(file.length))
+        while file.framePosition < file.length {
+          try file.read(into: buffer)
+          if buffer.frameLength == 0 { break }
+          guard let channel = buffer.floatChannelData?[0] else { return nil }
+          samples.append(
+            contentsOf: UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+        }
+        if samples.count != Int(file.length) {
+          print(
+            "FileAudioSource: read \(samples.count) of \(file.length) frames of "
+              + url.lastPathComponent)
+        }
         return (samples, format.sampleRate)
       } catch {
         print("FileAudioSource: cannot read \(url.lastPathComponent): \(error)")
