@@ -7,3 +7,6 @@ DerivedData/
 
 # Mac check results go to the agent by scp, not git (public repository).
 mac-check.log
+# The Xcode project is made by hand on each Mac (design doc, entry 41) and
+# not committed: it would carry the signing team ID (Alternative 34).
+App/FreeAsInGuitar.xcodeproj/

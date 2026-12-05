@@ -5,7 +5,10 @@ microphone, the audio session, real playing), and the acceptance procedure.
 The design is in [designs/freeasinguitar.md](designs/freeasinguitar.md); the
 workflow is its section "Linux → Mac → iPhone workflow".
 
-## One-time: create the Xcode project (milestone 3)
+## Once per clone: create the Xcode project
+
+The project is not committed (design doc, Alternative 34), so every clone
+or fork does this once.
 
 Follow entry 41 of the design doc, with one change to step 1: `App/`
 already exists, because the agent has written the Swift files into it.
@@ -31,9 +34,11 @@ already exists, because the agent has written the Swift files into it.
 3.  Open `App/FreeAsInGuitar.xcodeproj`. The three folders are synchronized
     groups, so Xcode picks up the files already there.
 4.  Carry on with entry 41 steps 2–9.
-5.  Run `scripts/mac-check.sh`, then commit the project files (entry 69)
-    and push. Copy `mac-check.log` to the VM instead of committing it:
-    `scp mac-check.log adam_roe@<vm-host>:~/from-mac/`.
+5.  Run `scripts/mac-check.sh`. Commit only
+    `App/FreeAsInGuitar/Assets.xcassets/` (the project folder is
+    git-ignored). Copy the log and the project file to the VM, so the agent
+    can check them:
+    `scp mac-check.log App/FreeAsInGuitar.xcodeproj/project.xcproj <user>@<vm-host>:~/from-mac/`.
 
 ## Mac stage (each change)
 

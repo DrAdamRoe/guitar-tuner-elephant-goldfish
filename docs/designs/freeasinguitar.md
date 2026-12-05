@@ -1462,6 +1462,22 @@ which records the two review rounds of the brainstorm.
 *   **Reason for Rejection**: Rejected by author in milestone 3, for the
     same reason as Alternative 32.
 
+#### Alternative 34: Committing the Xcode project
+
+*   **Mechanism**: commit `App/FreeAsInGuitar.xcodeproj` (without
+    `xcuserdata/`), either as Xcode writes it, with the author's
+    `DEVELOPMENT_TEAM`, or with the team moved to a git-ignored
+    `Signing.local.xcconfig` included from a committed `Signing.xcconfig`.
+*   **Pros**: a clone or fork builds without repeating entry 41; the agent
+    can read and check the settings with `git pull`; later project changes
+    (such as the UI test target in milestone 5) are recorded in git.
+*   **Cons**: as written by Xcode, the public repository carries the
+    author's team ID, and a fork must edit a tracked file to sign. The
+    xcconfig variant avoids both but needs extra setup in Xcode.
+*   **Reason for Rejection**: Rejected by author in milestone 3: nothing
+    from the author's Apple account goes into the public repository.
+    Repeating entry 41 per clone is accepted.
+
 ## Risks & Mitigations
 
 | Risk | Impact | Mitigation | Milestone |
@@ -2593,7 +2609,8 @@ calls `swift` first sources `scripts/swift-env.sh` (entry 76) and calls
 
 #### iOS app (`App/`)
 
-The author creates the project once on the Mac. After that, the agent writes
+The author creates the project on the Mac (entry 41). It is not committed
+(Alternative 34), so each clone repeats entry 41. After that, the agent writes
 Swift files into `App/FreeAsInGuitar/`. That folder is a folder-synchronized
 group, so new files need no project-file edits.
 
@@ -2616,7 +2633,12 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
 
 ##### 41. `App/FreeAsInGuitar.xcodeproj` (Create, author, on the Mac)
 
-*   **Proposed Changes**: in Xcode 27.2:
+*   **Proposed Changes**: git-ignored (changed in milestone 3, Alternative
+    34): the project holds the author's signing team ID and the repository
+    is public. Every clone, and every fork, creates it with these steps.
+    When the project's settings matter, the author copies
+    `project.xcproj` to the VM (`~/from-mac/`) so the agent can check
+    them. In Xcode 27.2:
     1.  File → New → Project → iOS App, with:
         *   Product Name `FreeAsInGuitar`;
         *   Interface SwiftUI, Language Swift;
@@ -3220,18 +3242,20 @@ added during milestone 1, and 80–81 during milestone 2.
 
 ##### 69. Xcode-generated project files (Create, by Xcode)
 
-*   **Proposed Changes**: written by Xcode in entry 41 and committed. The
-    agent never edits them.
-    *   `App/FreeAsInGuitar.xcodeproj/project.xcproj`: Xcode 27.2 writes new
-        projects in this JSON format instead of `project.pbxproj`. The agent
-        can read it to check the settings of entry 41;
-    *   `App/FreeAsInGuitar.xcodeproj/project.xcworkspace/contents.xcworkspacedata`;
-    *   `App/FreeAsInGuitar.xcodeproj/xcshareddata/xcschemes/FreeAsInGuitar.xcscheme`
-        (the shared scheme from step 9);
-    *   `App/FreeAsInGuitar/Assets.xcassets/Contents.json`, with the
-        template's `AppIcon.appiconset/` and `AccentColor.colorset/`;
-    *   `Package.resolved`, if Xcode writes one (the package has no
-        dependencies, so it should be empty or absent).
+*   **Proposed Changes**: written by Xcode in entry 41. The agent never
+    edits them.
+    *   Git-ignored (Alternative 34), the whole of
+        `App/FreeAsInGuitar.xcodeproj/`:
+        *   `project.xcproj`: Xcode 27.2 writes new projects in this JSON
+            format instead of `project.pbxproj`. The author copies it to
+            the VM when the agent needs to check the settings of entry 41;
+        *   `project.xcworkspace/contents.xcworkspacedata`;
+        *   `xcshareddata/xcschemes/FreeAsInGuitar.xcscheme` (the shared
+            scheme from step 9);
+        *   `Package.resolved`, if Xcode writes one.
+    *   Committed: `App/FreeAsInGuitar/Assets.xcassets/Contents.json`, with
+        the template's `AppIcon.appiconset/` and `AccentColor.colorset/`.
+        Nothing in it is personal, and the app icon will live there.
 *   **Why**: listed so every file in the repository appears here.
 
 ##### 70. `App/FreeAsInGuitar/ContentView.swift` (Delete)
