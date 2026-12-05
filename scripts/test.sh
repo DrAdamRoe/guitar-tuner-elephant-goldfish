@@ -16,11 +16,16 @@ case "${1:-}" in
     ;;
   --full)
     export TUNER_FULL=1
-    "$SWIFT" test -c release
-    # Performance tests have "Performance" in their name. Until one exists,
-    # there is nothing to run here.
+    # Performance tests have "Performance" in their name. They are timed on
+    # their own: beside the goal suites, on the VM's two shared cores, they
+    # would measure the other tests. Then again in a debug build, which
+    # checks that TunerCore is optimised in Debug.
     if grep -rqs "Performance" Tests/; then
+      "$SWIFT" test -c release --skip Performance
+      "$SWIFT" test -c release --filter Performance
       "$SWIFT" test --filter Performance
+    else
+      "$SWIFT" test -c release
     fi
     ;;
   *)

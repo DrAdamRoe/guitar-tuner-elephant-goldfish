@@ -9,7 +9,7 @@ A personal iPhone guitar tuner for standard tuning (E2 A2 D3 G3 B3 E4, A4 = 440 
 
 The full design, including goals, the pitch detector and the build plan, is in [docs/designs/freeasinguitar.md](docs/designs/freeasinguitar.md). It is the single source of truth. `design_draft.md` and the `*_report.md` files are the history of the design review and are out of date.
 
-**Status:** milestone 1 of 6 (toolchain and package skeleton). There is no iOS app yet.
+**Status:** milestone 2 of 6 (the pitch detector and state logic, tested on synthetic signals on Linux). There is no iOS app yet.
 
 ## Repository layout
 
@@ -18,7 +18,7 @@ The full design, including goals, the pitch detector and the build plan, is in [
 | `Package.swift` | SwiftPM package. Builds on Linux and in Xcode. |
 | `Sources/TunerCore/` | The pitch detector, string matching and the app's state logic. Pure Swift with no Foundation; the only import is the C math library, in `Math.swift`. The iOS app links only this. |
 | `Sources/TunerTestSupport/` | Test signals, WAV reading and writing, scenarios. Used by the tests and tools, never shipped. |
-| `Sources/tuner-synth/`, `Sources/tuner-trace/` | Command-line tools: make test tones, and replay recordings through the detector. (Stubs until milestone 2.) |
+| `Sources/tuner-synth/`, `Sources/tuner-trace/` | Command-line tools: `tuner-synth` makes test tones and the UI-test clips; `tuner-trace` replays a WAV through the detector, or measures harmonic levels (`--level`). |
 | `Tests/TunerCoreTests/` | swift-testing tests. |
 | `scripts/` | Test, check and hook scripts. |
 | `App/` | The Xcode project for the iOS app (from milestone 3). |

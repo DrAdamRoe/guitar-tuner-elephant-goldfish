@@ -1,11 +1,12 @@
 // The only file in TunerCore that imports anything: the platform C math
-// library, for log2, exp2 and log10, which Swift's standard library lacks.
+// library, for log2, exp2, log10, cos and sin, which Swift's standard
+// library lacks.
 #if canImport(Darwin)
   import Darwin
 #elseif canImport(Glibc)
   import Glibc
 #else
-  #error("TunerCore needs Darwin or Glibc for log2, exp2 and log10.")
+  #error("TunerCore needs Darwin or Glibc for its math functions.")
 #endif
 
 /// Base-2 logarithm. Calls the C library by its full name, so it can never
@@ -26,6 +27,26 @@ func exp2d(_ x: Double) -> Double {
     Darwin.exp2(x)
   #else
     Glibc.exp2(x)
+  #endif
+}
+
+/// Cosine, for the FFT's twiddle factors.
+@inline(__always)
+func cosd(_ x: Double) -> Double {
+  #if canImport(Darwin)
+    Darwin.cos(x)
+  #else
+    Glibc.cos(x)
+  #endif
+}
+
+/// Sine, for the FFT's twiddle factors.
+@inline(__always)
+func sind(_ x: Double) -> Double {
+  #if canImport(Darwin)
+    Darwin.sin(x)
+  #else
+    Glibc.sin(x)
   #endif
 }
 
