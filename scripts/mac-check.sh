@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Mac-only check (design doc, entry 68). Runs the package tests through the
 # Darwin path, compiles the iOS app, runs the Simulator integration tests
-# (and with --ui the UI tests), and writes mac-check.log for the agent.
+# (and with --ui the UI tests), and writes mac-check.log for the agent. The
+# log is git-ignored: copy it to the VM with scp.
 #   scripts/mac-check.sh [--ui]
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -117,5 +118,5 @@ redact() {
 
 echo
 echo "Wrote mac-check.log ($([ "$status" = 0 ] && echo passed || echo FAILED))."
-echo "Commit and push it: git add mac-check.log && git commit -m 'mac-check' && git push"
+echo "Copy it to the VM: scp mac-check.log <user>@<vm-host>:~/from-mac/"
 exit "$status"

@@ -31,13 +31,14 @@ already exists, because the agent has written the Swift files into it.
 3.  Open `App/FreeAsInGuitar.xcodeproj`. The three folders are synchronized
     groups, so Xcode picks up the files already there.
 4.  Carry on with entry 41 steps 2–9.
-5.  Run `scripts/mac-check.sh`, then commit the project files (entry 69) with
-    `mac-check.log`, and push.
+5.  Run `scripts/mac-check.sh`, then commit the project files (entry 69)
+    and push. Copy `mac-check.log` to the VM instead of committing it:
+    `scp mac-check.log adam_roe@<vm-host>:~/from-mac/`.
 
 ## Mac stage (each change)
 
 - [ ] `scripts/mac-check.sh` passes (package tests, iOS compile, Simulator
-      integration tests); the log is committed and pushed.
+      integration tests); the log is copied to the VM with `scp`.
 - [ ] From milestone 5, before each tagged install: `scripts/mac-check.sh
       --ui` passes.
 - [ ] First run only: the log has no duplicate-symbol warnings (`TunerCore`

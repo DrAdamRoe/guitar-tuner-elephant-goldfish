@@ -4,3 +4,6 @@
 xcuserdata/
 DerivedData/
 .DS_Store
+
+# Mac check results go to the agent by scp, not git (public repository).
+mac-check.log
