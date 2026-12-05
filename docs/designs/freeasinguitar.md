@@ -2852,7 +2852,10 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
         dropped.
     *   `requestPermission()` returns `true`.
     *   `stop()` cancels the task.
-    *   `finished: AsyncStream<Void>` signals the end, for tests.
+    *   `finished: AsyncStream<Void>` signals the end, for tests. After the
+        last file, `messages` ends too, so a consumer's `for await` always
+        finishes (changed in milestone 3: before, a test that expected more
+        chunks than arrived waited forever).
 *   **Why**: drives the stream test and the UI tests through the real
     pipeline.
 
@@ -3100,7 +3103,9 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
     Extra tests:
     *   a `FileAudioSource` at `.asFastAsPossible`, playing the bundled
         `stream-test.wav`, with a deliberately slow consumer, delivers
-        every chunk in order;
+        every chunk in order. It reads until the stream ends and reports
+        how many chunks arrived. The suite has a one-minute time limit, so
+        a hang becomes a failure;
     *   skipping a sequence number in `FileAudioSource` resets the detector
         and raises `droppedChunks` by one, and `pluckID` keeps increasing;
     *   a reading delivered after `reset(epoch:)` carries the new epoch;

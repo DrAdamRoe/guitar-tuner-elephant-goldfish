@@ -24,8 +24,9 @@ nonisolated final class StubSource: AudioSource {
 }
 
 /// The real pipeline (`AnalysisActor` → `TunerModel` → `reduce`) in the
-/// Simulator, driven chunk by chunk so every result is exact.
-@MainActor struct PipelineTests {
+/// Simulator, driven chunk by chunk so every result is exact. The time limit
+/// turns a hang into a failure.
+@MainActor @Suite(.timeLimit(.minutes(1))) struct PipelineTests {
   static let chunk = 1024
   static let sampleRate = 48_000.0
 
@@ -109,14 +110,17 @@ nonisolated final class StubSource: AudioSource {
       urls: [url], pace: .asFastAsPossible, stepThroughFiles: false, onSystemEvent: { _ in })
     source.start()
     var seqs: [Int] = []
+    // The stream ends after the last file.
     for await message in source.messages {
       guard case .chunk(let seq, _, _, _) = message else { continue }
       seqs.append(seq)
       try await Task.sleep(for: .milliseconds(2))  // the slow consumer
-      if seqs.count == expected { break }
     }
     source.stop()
-    #expect(seqs == Array(0..<expected))
+    #expect(
+      seqs == Array(0..<expected),
+      "got \(seqs.count) of \(expected) chunks (\(frames) frames); first: \(seqs.prefix(3)), last: \(seqs.suffix(3))"
+    )
   }
 
   /// A skipped sequence number resets the detector and counts one dropped

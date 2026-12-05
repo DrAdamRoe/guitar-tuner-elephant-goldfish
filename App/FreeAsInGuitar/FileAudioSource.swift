@@ -30,7 +30,8 @@
     static let chunkSize = 1024
 
     let messages: AsyncStream<AudioMessage>
-    /// Yields once when the last file has been played.
+    /// Yields once when the last file has been played; `messages` ends then
+    /// too.
     let finished: AsyncStream<Void>
     private let continuation: AsyncStream<AudioMessage>.Continuation
     private let finishedContinuation: AsyncStream<Void>.Continuation
@@ -93,6 +94,9 @@
       while !Task.isCancelled {
         let (index, allowed) = state.withLock { ($0.fileIndex, $0.filesAllowed) }
         if index >= urls.count {
+          // Ending the stream lets a consumer's `for await` finish, so a
+          // test never waits for chunks that will not come.
+          continuation.finish()
           finishedContinuation.yield()
           finishedContinuation.finish()
           state.withLock { $0.isRunning = false }
