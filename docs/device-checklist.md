@@ -58,8 +58,30 @@ already exists, because the agent has written the Swift files into it.
       is linked by both the app and the test target). If it has, see entry
       41 step 6.
 - [ ] From milestone 5: every `#Preview` renders.
-- [ ] Optional: run on the Mac or in the Simulator to check the flow (no
-      readings).
+- [ ] Milestone 3, before the first install: run on the Mac and in the
+      Simulator (next section). Optional after that.
+
+## Milestone 3: run on the Mac and in the Simulator (before the first install)
+
+This catches crashes, a missing permission text or a broken capture before
+the phone. Readings on the Mac are not evidence of accuracy (design doc,
+NG9): its microphone and audio path aren't the phone's.
+
+1.  In Xcode, choose the **FreeAsInGuitar** scheme. In the destination menu
+    next to it, choose **My Mac (Designed for iPhone)**. Press ⌘R.
+2.  Allow microphone access when macOS asks.
+3.  Check:
+    - [ ] the minimal screen appears (string, Hz, cents, state);
+    - [ ] playing a string near the Mac changes the readings;
+    - [ ] the debug overlay updates, and "Method" switches between `fft`
+          and `direct`;
+    - [ ] "Capture" opens the share sheet with a WAV and a JSON note.
+4.  Stop (⌘.), choose an iPhone Simulator (for example iPhone 18 Pro) as
+    the destination, and repeat. The Simulator uses the Mac's microphone;
+    macOS may ask again for Simulator.
+
+If the app crashes or a check fails, send the Xcode console output (the
+bottom pane, ⇧⌘C) to the agent, with any personal paths removed.
 
 ## First install
 

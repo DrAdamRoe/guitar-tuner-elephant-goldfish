@@ -1608,7 +1608,7 @@ plan gives signatures and pseudocode, not full implementations.
 |---|---|---|---|
 | 1 | Toolchain and skeleton | `scripts/test.sh` passes on Linux with Swift 6.4.2; hooks installed | 1–9, 13, 19, 20, 22, 26–28, 37, 39, 40, 62–65, 76–79; 24 and 25 as stubs |
 | 2 | Core on synthetic signals | Fast and full tiers pass on Linux: suites G3, G4, G5, lock, scenarios, pure functions | 10–17, 21, 23–25 (full), 29–36, 38, 74, 75, 80, 81. Entries 31–34 (suites G3, G4, G5 and lock) may be committed early with `.disabled("until the detector exists")` once entries 10–12 compile; they are enabled before this milestone ends |
-| 3 | First iPhone build | `mac-check.sh` passes, including Simulator integration tests; the minimal screen (see entry 48) shows Hz, cents and the nearest string with overlay and capture on the phone; the speed check in entry 59 passes | 41–47, 48 (minimal), 52–54, 56 (only the `stream-test` clip), 57, 59, 66–73 |
+| 3 | First iPhone build | `mac-check.sh` passes, including Simulator integration tests; before the first install, the app runs on the Mac and in the Simulator with the microphone (Stage 2, step 3); the minimal screen (see entry 48) shows Hz, cents and the nearest string with overlay and capture on the phone; the speed check in entry 59 passes | 41–47, 48 (minimal), 52–54, 56 (only the `stream-test` clip), 57, 59, 66–73 |
 | 4 | Detector on the phone | G2 test tones read on the phone with the overlay; detector constants retuned; full tier still passes | changes to 9, 11 and 12 only |
 | 5 | Interaction | The real screen; both modes, all display states, expiry countdown, VoiceOver; `mac-check.sh --ui` passes; display constants retuned | 48 (full), 49–51, 55, 56 (the UI-test clips), 58 |
 | 6 | Acceptance | G2 on the iPhone, then G1 over 7 days | 59 (results recorded) |
@@ -1630,8 +1630,8 @@ one before it has passed.
  pre-commit hook                    · swift test (Darwin path)        device checklist
  git push                           · xcodebuild for iOS              play / capture / read overlay
                                   Xcode Previews: all states
-                                  optional: run on Mac or Simulator
-                                    for flow only (no readings)
+                                  run on Mac or Simulator for flow
+                                    (required before 1st install)
         ▲                                     │                                    │
         └─ mac-check.log: gcloud compute scp or paste; captures, notes: git push ──┘
 ```
@@ -1667,13 +1667,20 @@ one before it has passed.
 2.  From milestone 5: open Xcode and look through the `#Preview`s in
     `TunerView.swift`. There is one preview per display state in both
     modes.
-3.  Optional: run the app on the Mac (My Mac, "Designed for iPad") or in the
-    iOS Simulator. This checks the flow:
-    *   the permission prompt;
-    *   the broken-string button;
-    *   swipes and taps in manual mode;
-    *   swiping left on high E returning to auto mode;
-    *   the denied-permission screen.
+3.  Run the app on the Mac (My Mac, "Designed for iPhone") and in the iOS
+    Simulator. This is required in milestone 3 before the first install
+    (added in milestone 3 at the author's request: problems found here cost
+    less than on the phone), and optional after that. It checks the flow:
+    *   the app launches and the minimal screen appears;
+    *   the permission prompt, then readings that change when a string is
+        played near the Mac's microphone;
+    *   the debug overlay updates, "Method" switches, and "Capture" opens
+        the share sheet;
+    *   from milestone 5:
+        *   the broken-string button;
+        *   swipes and taps in manual mode;
+        *   swiping left on high E returning to auto mode;
+        *   the denied-permission screen.
 
     Pitch readings on the Mac are ignored. Its microphone and audio path
     aren't the phone's.
@@ -3174,14 +3181,16 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
 *   **Proposed Changes**:
     *   **Mac stage (each change):**
         *   `scripts/mac-check.sh` passes (package tests, iOS compile,
-            Simulator integration tests), with the log committed and pushed;
+            Simulator integration tests), with the log copied to the VM;
         *   from milestone 5 onward, before each tagged install:
             `scripts/mac-check.sh --ui` passes;
         *   on the first run, the log has no duplicate-symbol warnings
             (TunerCore is linked by both the app and the test target);
         *   from milestone 5, every `#Preview` renders;
-        *   optional: run on the Mac or in the Simulator to check the flow,
-            following the steps in "Linux → Mac → iPhone workflow".
+        *   milestone 3, before the first install (added in milestone 3):
+            run on the Mac and in the Simulator to check the flow, following
+            Stage 2 step 3 of "Linux → Mac → iPhone workflow"; optional
+            after that.
     *   **First install:** Developer Mode on (which reboots), trust the
         developer certificate, wireless debugging on, the free account
         limits. Installing and trusting the build may need Wi-Fi. Check that the phone still runs iOS 27.2.1 and the Mac
