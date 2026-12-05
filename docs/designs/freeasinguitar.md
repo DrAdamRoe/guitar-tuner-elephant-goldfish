@@ -2565,9 +2565,11 @@ calls `swift` first sources `scripts/swift-env.sh` (entry 76) and calls
         CODE_SIGNING_ALLOWED=NO -quiet`. This only compiles. Signing is
         turned off so it doesn't depend on the free account's certificate.
     3.  Picks a Simulator from `xcrun simctl list -j devices available`,
-        parsed with `/usr/bin/jq`: an iPhone on the highest iOS runtime. If
-        no iOS runtime is installed, it stops and says to install one in
-        Xcode → Settings → Components. It runs `xcodebuild test`
+        parsed with `/usr/bin/jq`: an iPhone on the highest iOS runtime.
+        Runtime keys can carry a device suffix (`…iOS-27-2-iPhone19-4`);
+        at the same version the plain runtime is preferred. If no iPhone
+        Simulator is found, it stops and says to check Xcode → Settings →
+        Components; if the list can't be read, it prints the `jq` error. It runs `xcodebuild test`
         with `-destination id=<udid>` and
         `-only-testing:FreeAsInGuitarTests` (the integration tests). With
         `--ui`, it also runs `-only-testing:FreeAsInGuitarUITests`.

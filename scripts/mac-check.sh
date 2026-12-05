@@ -38,17 +38,30 @@ step "package tests (fast tier)" scripts/test.sh
 step "iOS compile" xcodebuild build -project "$project" -scheme FreeAsInGuitar \
   -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet
 
-# An iPhone Simulator on the highest installed iOS runtime.
-sim=$(xcrun simctl list -j devices available | /usr/bin/jq -r '
+# An iPhone Simulator on the highest installed iOS runtime. Runtime keys look
+# like "...SimRuntime.iOS-27-2", or with a device suffix such as
+# "...SimRuntime.iOS-27-2-iPhone19-4"; at the same version the plain runtime
+# is preferred.
+sim_query='
   .devices | to_entries
-  | map(select(.key | test("SimRuntime\\.iOS-")))
-  | map({v: (.key | capture("iOS-(?<v>[0-9-]+)").v | split("-") | map(tonumber)),
+  | map(select(.key | test("SimRuntime\\.iOS-[0-9]")))
+  | map({v: (.key | capture("iOS-(?<v>[0-9]+(-[0-9]+)*)").v | split("-") | map(tonumber)),
+         plain: (.key | test("iOS-[0-9]+(-[0-9]+)*$")),
          d: (.value | map(select(.name | startswith("iPhone"))))})
   | map(select(.d | length > 0))
-  | sort_by(.v) | last
-  | if . == null then empty else (.d[0] | "\(.udid)\t\(.name)") end')
+  | sort_by([.v, (if .plain then 1 else 0 end)]) | last
+  | if . == null then empty else (.d[0] | "\(.udid)\t\(.name)") end'
+sim_error=""
+if ! sim=$(xcrun simctl list -j devices available 2>/dev/null | /usr/bin/jq -r "$sim_query" 2>&1); then
+  sim_error="could not read the Simulator list: $sim"
+  sim=""
+fi
 if [ -z "$sim" ]; then
-  echo "No iOS Simulator runtime installed: install one in Xcode → Settings → Components." | tee -a "$full"
+  if [ -n "$sim_error" ]; then
+    echo "$sim_error" | tee -a "$full"
+  else
+    echo "No iPhone Simulator found: check Xcode → Settings → Components for an iOS Simulator runtime, and 'xcrun simctl list devices available' for an iPhone." | tee -a "$full"
+  fi
   status=1
   sim_desc="none"
 else
