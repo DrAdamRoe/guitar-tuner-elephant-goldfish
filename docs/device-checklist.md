@@ -38,12 +38,20 @@ already exists, because the agent has written the Swift files into it.
     `App/FreeAsInGuitar/Assets.xcassets/` (the project folder is
     git-ignored). Copy the log and the project file to the VM, so the agent
     can check them:
-    `scp mac-check.log App/FreeAsInGuitar.xcodeproj/project.xcproj <user>@<vm-host>:~/from-mac/`.
+
+    ```sh
+    gcloud compute scp mac-check.log App/FreeAsInGuitar.xcodeproj/project.xcproj \
+      <user>@<instance>:~/from-mac/ --zone <zone>
+    ```
+
+    `<user>` is your username on the VM. `gcloud compute instances list`
+    shows the instance name and its zone.
 
 ## Mac stage (each change)
 
 - [ ] `scripts/mac-check.sh` passes (package tests, iOS compile, Simulator
-      integration tests); the log is copied to the VM with `scp`.
+      integration tests); the log is copied to the VM with `gcloud compute
+      scp` (see step 5 above).
 - [ ] From milestone 5, before each tagged install: `scripts/mac-check.sh
       --ui` passes.
 - [ ] First run only: the log has no duplicate-symbol warnings (`TunerCore`

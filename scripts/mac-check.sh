@@ -2,7 +2,7 @@
 # Mac-only check (design doc, entry 68). Runs the package tests through the
 # Darwin path, compiles the iOS app, runs the Simulator integration tests
 # (and with --ui the UI tests), and writes mac-check.log for the agent. The
-# log is git-ignored: copy it to the VM with scp.
+# log is git-ignored: copy it to the VM with `gcloud compute scp`.
 #   scripts/mac-check.sh [--ui]
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -118,5 +118,11 @@ redact() {
 
 echo
 echo "Wrote mac-check.log ($([ "$status" = 0 ] && echo passed || echo FAILED))."
-echo "Copy it to the VM: scp mac-check.log <user>@<vm-host>:~/from-mac/"
+cat <<'EOF'
+Copy it (and, if the agent asked, the project file) to the VM:
+  gcloud compute scp mac-check.log App/FreeAsInGuitar.xcodeproj/project.xcproj \
+    <user>@<instance>:~/from-mac/ --zone <zone>
+<user> is your username on the VM; for <instance> and <zone>, run:
+  gcloud compute instances list
+EOF
 exit "$status"

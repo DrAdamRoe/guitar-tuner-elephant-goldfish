@@ -1633,7 +1633,7 @@ one before it has passed.
                                   optional: run on Mac or Simulator
                                     for flow only (no readings)
         ▲                                     │                                    │
-        └──────── mac-check.log by scp / paste; captures, notes by git push ───────┘
+        └─ mac-check.log: gcloud compute scp or paste; captures, notes: git push ──┘
 ```
 
 **Stage 1, Linux (agent):**
@@ -1662,8 +1662,8 @@ one before it has passed.
 
     It writes the results to `mac-check.log` at the repository root. The
     repository is public, so the log is not committed (it is in
-    `.gitignore`): the author copies it to the VM with `scp` into
-    `~/from-mac/`, or pastes its last 50 lines into the chat.
+    `.gitignore`): the author copies it to the VM with `gcloud compute
+    scp` into `~/from-mac/`, or pastes its last 50 lines into the chat.
 2.  From milestone 5: open Xcode and look through the `#Preview`s in
     `TunerView.swift`. There is one preview per display state in both
     modes.
@@ -3274,7 +3274,8 @@ added during milestone 1, and 80–81 during milestone 2.
 
 *   **Proposed Changes**: written by `scripts/mac-check.sh` on the Mac and
     ignored by git (changed in milestone 3: the repository is public).
-    After each run the author copies it to the VM with `scp` into
+    After each run the author copies it to the VM with `gcloud compute
+    scp` into
     `~/from-mac/`.
 *   **Why**: the channel that brings Mac compile and test results back to
     the agent.
