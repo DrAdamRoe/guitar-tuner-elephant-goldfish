@@ -60,6 +60,28 @@ else
     -scheme FreeAsInGuitar -destination "id=$udid" "${only[@]}"
 fi
 
+# The log is committed to a public repository, so nothing personal goes in:
+# paths inside the repository become relative ("./App/..."), keeping file
+# and line numbers in errors; then any line that still has a home or temp
+# folder path, the username, a signing identity, a team ID or an email
+# address is removed.
+redact() {
+  REPO="$(pwd -P)" REPO_L="$(pwd -L)" HOME_DIR="$HOME" USER_NAME="$(id -un)" perl -ne '
+    BEGIN { $removed = 0 }
+    s/\Q$ENV{REPO}\E/./g;
+    s/\Q$ENV{REPO_L}\E/./g;
+    my $u = $ENV{USER_NAME};
+    if (index($_, $ENV{HOME_DIR}) >= 0
+        || m{/Users/|/var/folders/|/private/var/}
+        || (length($u) >= 3 && /\b\Q$u\E\b/i)
+        || /Signing Identity|Apple Development|Apple Distribution|DEVELOPMENT_TEAM|[Dd]evelopment[Tt]eam|Provisioning Profile|TeamIdentifier|[\w.%+-]+@[\w-]+\.[\w.]{2,}/) {
+      $removed++;
+      next;
+    }
+    print;
+    END { print "\n($removed lines removed: personal paths, username or signing details)\n" }'
+}
+
 {
   echo "# mac-check.log"
   echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -78,7 +100,7 @@ fi
   echo
   echo "## Last 500 lines"
   tail -500 "$full"
-} > mac-check.log
+} | redact > mac-check.log
 
 echo
 echo "Wrote mac-check.log ($([ "$status" = 0 ] && echo passed || echo FAILED))."

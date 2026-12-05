@@ -2576,7 +2576,13 @@ calls `swift` first sources `scripts/swift-env.sh` (entry 76) and calls
         the Simulator used. Then come the test summary and the errors and
         warnings (filtered with `grep -E "error:|warning:|failed"`), and
         the last 500 lines of the full output. The full output stays in a
-        temporary file and is not committed.
+        temporary file and is not committed. The repository is public, so
+        the log is redacted before it is written: paths inside the
+        repository become relative (`./App/...`), keeping file and line
+        numbers in errors, and any line that still contains a home or temp
+        folder path, the macOS username, a signing identity, a team ID or
+        an email address is removed. The log ends with the number of lines
+        removed.
     5.  Exits non-zero if any step failed.
     6.  Prints a reminder to commit and push the log.
 *   **Why**: `mac-check.sh` is how Mac compile results get back to the
