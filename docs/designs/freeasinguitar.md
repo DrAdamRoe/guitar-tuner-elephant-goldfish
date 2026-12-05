@@ -206,7 +206,9 @@ The problem looks simple, but four parts of it are hard:
     Running the app on the Mac or in the Simulator is allowed for checking
     screens and flow (see [Linux → Mac → iPhone
     workflow](#linux--mac--iphone-workflow)). The Mac also plays the G2 test
-    tones.
+    tones. On the Mac the app runs as the iOS app ("Designed for iPhone" or
+    "Designed for iPad" on Apple silicon); a native macOS app is out of
+    scope (Alternatives 32 and 33, decided in milestone 3).
 *   **NG10.** Accuracy against an absolute reference beyond G2. When playing alone, a
     shared offset of a few cents across all six strings can't be heard.
 
@@ -1435,6 +1437,31 @@ which records the two review rounds of the brainstorm.
 *   **Reason for Rejection**: Rejected by author: an environment switch on
     each slow test scales better and keeps one test target.
 
+#### Alternative 32: A native macOS destination (multiplatform target)
+
+*   **Mechanism**: one SwiftUI target built for iOS and macOS (Xcode's
+    Multiplatform template), with `#if os(iOS)` branches where the app uses
+    iOS-only APIs.
+*   **Pros**: a real Mac app; the integration tests could run natively.
+*   **Cons**: four files use iOS-only APIs (`AVAudioSession` in
+    `AudioInput`, `DebugOverlay` and `CaptureExporter`; `UIKit` in
+    `CaptureExporter` and `TunerModel`), so the Mac needs a second audio
+    path, a different share sheet and a sandbox audio-input entitlement.
+    That second path is only checked by hand, and Mac pitch readings are
+    not evidence anyway (NG9).
+*   **Reason for Rejection**: Rejected by author in milestone 3: running
+    the iOS app on the Mac ("Designed for iPhone/iPad", Apple silicon)
+    gives a Mac build with no code changes.
+
+#### Alternative 33: Mac Catalyst
+
+*   **Mechanism**: the iOS target with the Mac Catalyst destination.
+*   **Pros**: UIKit and `AVAudioSession` mostly work, so few code changes.
+*   **Cons**: still needs guards (idle timer, the Settings link) and its own
+    build settings; the UI is iPad-like anyway.
+*   **Reason for Rejection**: Rejected by author in milestone 3, for the
+    same reason as Alternative 32.
+
 ## Risks & Mitigations
 
 | Risk | Impact | Mitigation | Milestone |
@@ -2589,6 +2616,11 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
             app and a UI test target `FreeAsInGuitarUITests`;
         *   Storage "None".
 
+        In Xcode 27.2, File → New → App makes an untitled project without
+        these options. Instead, open the welcome window (Window → Welcome
+        to Xcode), choose **Choose Template** at the bottom of the list,
+        then the **iOS** tab (not Multiplatform) → App.
+
         Changed in milestone 3: `App/` already holds the agent's Swift
         files when the project is created, so save the new project
         **outside** the repository, with "Create Git repository"
@@ -2598,7 +2630,10 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
         (the repository has their replacements; see entries 70 and 71).
         Open `App/FreeAsInGuitar.xcodeproj`. `docs/device-checklist.md`
         has the steps.
-    2.  Set the deployment target to iOS 17.0.
+    2.  Set the deployment target to iOS 17.0. Under General → Supported
+        Destinations, keep iPhone and the Mac destination ("Mac (Designed
+        for iPhone)" or "(Designed for iPad)"), and remove any others
+        (Alternative 32).
     3.  Set the bundle identifier to
         `io.github.dradamroe.elephant-goldfish-guitar-tuner.dev` and the
         display name to `FreeAsInGuitar`.
@@ -3173,7 +3208,9 @@ added during milestone 1, and 80–81 during milestone 2.
 
 *   **Proposed Changes**: written by Xcode in entry 41 and committed. The
     agent never edits them.
-    *   `App/FreeAsInGuitar.xcodeproj/project.pbxproj`;
+    *   `App/FreeAsInGuitar.xcodeproj/project.xcproj`: Xcode 27.2 writes new
+        projects in this JSON format instead of `project.pbxproj`. The agent
+        can read it to check the settings of entry 41;
     *   `App/FreeAsInGuitar.xcodeproj/project.xcworkspace/contents.xcworkspacedata`;
     *   `App/FreeAsInGuitar.xcodeproj/xcshareddata/xcschemes/FreeAsInGuitar.xcscheme`
         (the shared scheme from step 9);

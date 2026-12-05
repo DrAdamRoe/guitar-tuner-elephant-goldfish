@@ -10,9 +10,14 @@ workflow is its section "Linux → Mac → iPhone workflow".
 Follow entry 41 of the design doc, with one change to step 1: `App/`
 already exists, because the agent has written the Swift files into it.
 
-1.  In Xcode 27.2, File → New → Project → iOS App, with the settings in
-    entry 41 step 1, but save it **outside** the repository (for example in
-    `~/tmp/`), with "Create Git repository" unchecked.
+1.  In Xcode 27.2, open the welcome window (Window → Welcome to Xcode) and
+    choose **Choose Template** at the bottom of the list, then the **iOS**
+    tab (not Multiplatform) → App. (File → New → App makes an untitled
+    project without the options.) Use the settings in entry 41 step 1, but
+    save it **outside** the repository (for example in `~/tmp/`). Untick
+    "Create Git repository" if you can; if you forget, it doesn't matter,
+    because that folder is left behind. The project file is
+    `project.xcproj` (Xcode 27.2's JSON format), not `project.pbxproj`.
 2.  Close Xcode. From the new project folder, move into the repository:
     *   `FreeAsInGuitar.xcodeproj` → `App/FreeAsInGuitar.xcodeproj`;
     *   `FreeAsInGuitar/Assets.xcassets` → `App/FreeAsInGuitar/Assets.xcassets`.
