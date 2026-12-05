@@ -1526,6 +1526,9 @@ only file the app parses is its own provisioning profile.
             with `tuner-trace --bench`: FFT 0.22 s, direct 0.73 s per 10 s
             of audio (3.3 times). The performance test with the FFT took
             0.34–0.51 s across repeated runs in Release and Debug.
+            On the Mac (milestone 3, Apple silicon): FFT 0.060 s, direct
+            0.169 s per 10 s of audio (2.8 times; 0.6 % and 1.7 % of real
+            time).
         *   Both methods stay in `TunerCore` (`DifferenceMethod`), and the
             FFT is the default. A test checks that they give the same
             readings. The VM is not the target: the author compares both

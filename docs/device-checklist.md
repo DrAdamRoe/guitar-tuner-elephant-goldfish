@@ -106,7 +106,7 @@ timings for 10 s of audio. Note them here.
 | Machine | fft | direct |
 |---|---|---|
 | Linux VM (e2-medium) | 0.22 s | 0.73 s |
-| Mac | | |
+| Mac (Apple silicon, Xcode 27.2) | 0.060 s | 0.169 s |
 
 Then in the Debug build on the phone, for each method, let one string ring
 for 30 s. Pass if:
