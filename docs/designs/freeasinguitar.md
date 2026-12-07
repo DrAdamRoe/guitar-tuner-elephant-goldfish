@@ -1547,8 +1547,10 @@ only file the app parses is its own provisioning profile.
         the phone as a Debug build, because the overlay and capture exist
         only there. So `Package.swift` requests optimisation for
         `TunerCore` in every configuration, and only the app layer is
-        unoptimised in Debug. Milestone 3 confirms that Xcode applies this
-        setting for the local package; if it doesn't, the fallback is a
+        unoptimised in Debug. Milestone 3 confirmed that Xcode applies this
+        setting for the local package (2026-12-07, Xcode 27.2:
+        `scripts/check-core-optimised.sh` found `-Onone -O` on `TunerCore`'s
+        compile command, so `-O` wins). Had it not, the fallback is a
         custom `DEVTOOLS` flag that keeps the tools in Release builds
         (Alternative 30).
 *   **Battery:** the engine stops in the background and during interruptions.
