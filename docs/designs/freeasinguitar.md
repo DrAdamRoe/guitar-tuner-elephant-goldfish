@@ -756,7 +756,7 @@ code are what change. Tests refer to the values by name, never by number.
 | `onsetRiseDB` | 6 dB | loudness rise over the quietest recent frame that marks a pluck | 4 |
 | `onsetLookbackSeconds` | 0.05 s | how far back "recent" reaches for `onsetRiseDB` | 4 |
 | `onsetRefractorySeconds` | 0.1 s | no new pluck within this time of the last | 4 |
-| `silenceDBFS` | −50 dBFS | frame loudness below this is silence | 4 |
+| `silenceDBFS` | −70 dBFS (−50 until milestone 3: the first phone capture, a loud low E at 20 cm peaking at −35 dBFS, fell below −50 after 1.5 s while still reading at confidence 0.99, and read cleanly down to −67) | frame loudness below this is silence | 4 |
 | `settleSkipSeconds` | 0.25 s | rough period after a pluck | 4 |
 | `settleMinFrames` | 3 | frames needed in the settle window before a reading counts as settled | 4 |
 | `settleSpanSeconds` | 0.5 s | settled median window | 4 |
