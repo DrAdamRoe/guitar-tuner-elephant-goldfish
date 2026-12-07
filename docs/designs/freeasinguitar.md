@@ -217,7 +217,10 @@ The problem looks simple, but four parts of it are hard:
 *   **Q1. `installTap` chunk interval.** The microphone tap may deliver audio in
     chunks of about 100 ms. That would delay the first reading and the
     settled reading. Measure in [milestone 3](#build-order-milestones). If it is too slow, consider a
-    lower-level audio callback (`AVAudioSinkNode`).
+    lower-level audio callback (`AVAudioSinkNode`). Measured in milestone 3
+    (iPhone 15, iOS 27.2.1, build `device-20261207-2`): the chunk interval
+    is a steady 100 ms (4800 samples at 48 kHz) with both difference
+    methods, with 0 dropped chunks over 30 s.
 *   **Q2. Free account to paid account.** It isn't verified whether an app ID
     first registered under a free Personal Team can move to a paid team later.
     The `.dev` suffix sidesteps this for now.
@@ -1547,7 +1550,10 @@ only file the app parses is its own provisioning profile.
             readings. The VM is not the target: the author compares both
             on the Mac (`tuner-trace --bench`) and on the iPhone (the
             overlay's method switch, during the milestone 3 speed check),
-            then decides whether to keep both, or only one.
+            then decides whether to keep both, or only one. On the iPhone
+            (milestone 3) both passed the speed check, with 0 dropped
+            chunks and a steady 100 ms chunk interval, and the author saw
+            no difference between them.
     *   Budgets:
         *   on Linux, the performance test processes 10 s of audio in under
             1 s in a release build. `scripts/test.sh --full` runs it on its

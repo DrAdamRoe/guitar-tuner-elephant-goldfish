@@ -120,6 +120,10 @@ timings for 10 s of audio. Note them here.
 | Linux VM (e2-medium) | 0.22 s | 0.73 s |
 | Mac (Apple silicon, Xcode 27.2) | 0.060 s | 0.169 s |
 
+| Phone, 30 s ringing string (`device-20261207-2`) | fft | direct |
+|---|---|---|
+| iPhone 15, iOS 27.2.1: dropped / chunk interval | 0 / 100 ms steady | 0 / 100 ms steady |
+
 Then in the Debug build on the phone, for each method, let one string ring
 for 30 s. Pass if:
 
