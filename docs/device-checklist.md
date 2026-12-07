@@ -125,7 +125,8 @@ for 30 s. Pass if:
 
 - [ ] the overlay's dropped chunks stay at 0;
 - [ ] the chunk interval stays within ±10 % of its median;
-- [ ] the Xcode build log shows `-O` on `TunerCore`'s compile line.
+- [ ] `TunerCore` is compiled with `-O`: run `scripts/check-core-optimised.sh`
+      on the Mac (it prints PASSED or FAILED).
 
 This confirms `TunerCore` is optimised in Debug. If it fails with both
 methods, switch to Alternative 30 of the design doc. If both pass, decide

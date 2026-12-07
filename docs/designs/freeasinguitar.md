@@ -3205,7 +3205,10 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
         phone, let one string ring for 30 s. Pass if:
         *   the overlay's dropped chunks stay at 0;
         *   the chunk interval stays within ±10 % of its median;
-        *   the Xcode build log shows `-O` on `TunerCore`'s compile line.
+        *   the Xcode build log shows `-O` on `TunerCore`'s compile line
+            (checked with `scripts/check-core-optimised.sh`, added in
+            milestone 3: it builds the Debug app into a temporary folder
+            and checks that `-O` is the last optimisation flag).
 
         This confirms `TunerCore` is optimised in Debug. If it fails,
         switch to Alternative 30.
