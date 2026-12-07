@@ -220,7 +220,10 @@ The problem looks simple, but four parts of it are hard:
     lower-level audio callback (`AVAudioSinkNode`). Measured in milestone 3
     (iPhone 15, iOS 27.2.1, build `device-20261207-2`): the chunk interval
     is a steady 100 ms (4800 samples at 48 kHz) with both difference
-    methods, with 0 dropped chunks over 30 s.
+    methods, with 0 dropped chunks over 30 s. Decided by the author:
+    request smaller blocks with `setPreferredIOBufferDuration` (about
+    21 ms) and measure again; `AVAudioSinkNode` stays the fallback if iOS
+    keeps 100 ms.
 *   **Q2. Free account to paid account.** It isn't verified whether an app ID
     first registered under a free Personal Team can move to a paid team later.
     The `.dev` suffix sidesteps this for now.
@@ -843,7 +846,9 @@ The device checklist and the debug overlay cover those.
 AudioInput owns the `AVAudioEngine` and the audio session.
 
 *   **Session:** category `.record`, mode `.measurement`, no Bluetooth
-    options. It asks for the built-in microphone as the preferred input.
+    options. It asks for the built-in microphone as the preferred input,
+    and (added in milestone 3, Q1) for an I/O buffer of
+    `tapBufferSize` / 48000 s, about 21 ms.
 *   **Permission:** `AVAudioApplication.requestRecordPermission`. The result
     becomes `permissionGranted` or `permissionDenied`.
 *   **Tap:** `installTap` on the input node, at the node's own format. The tap
@@ -2821,17 +2826,20 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
     *   `start()`, in this order:
         1.  set the session category and mode (`.record`, `.measurement`,
             no options);
-        2.  activate the session;
-        3.  `setPreferredInput` with the built-in mic port from
+        2.  request an I/O buffer duration of `tapBufferSize` / 48000 s
+            with `setPreferredIOBufferDuration` (added in milestone 3, Q1;
+            a failure is ignored, since it is only a request);
+        3.  activate the session;
+        4.  `setPreferredInput` with the built-in mic port from
             `availableInputs` (Apple requires an active session for this);
-        4.  create a new `AVAudioEngine`, replacing any previous one;
-        5.  read `inputNode.outputFormat(forBus: 0)`;
-        6.  guard that its sample rate and channel count are above 0;
-        7.  install the tap with `bufferSize: TunerConstants.tapBufferSize`
+        5.  create a new `AVAudioEngine`, replacing any previous one;
+        6.  read `inputNode.outputFormat(forBus: 0)`;
+        7.  guard that its sample rate and channel count are above 0;
+        8.  install the tap with `bufferSize: TunerConstants.tapBufferSize`
             (a request only) at that format;
-        8.  `prepare()`;
-        9.  `start()`;
-        10. register the configuration-change observer for this engine.
+        9.  `prepare()`;
+        10. `start()`;
+        11. register the configuration-change observer for this engine.
 
         If any step fails, it tears down whatever had started (tap, engine,
         session) and sends `audioStartFailed` with `Task { @MainActor in

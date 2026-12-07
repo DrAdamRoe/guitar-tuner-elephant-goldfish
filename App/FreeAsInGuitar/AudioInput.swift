@@ -59,6 +59,11 @@ nonisolated final class AudioInput: AudioSource {
     var tapInstalled = false
     do {
       try session.setCategory(.record, mode: .measurement, options: [])
+      // Asks for hardware blocks about the tap's size; without it the tap
+      // delivered 100 ms chunks on the iPhone 15 (design doc, Q1). Only a
+      // request, so a refusal doesn't stop the start.
+      try? session.setPreferredIOBufferDuration(
+        Double(TunerConstants.tapBufferSize) / 48_000)
       try session.setActive(true)
       if let mic = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
         try session.setPreferredInput(mic)
