@@ -1,1 +1,1 @@
-Debug captures from the phone (a WAV plus its JSON note each), for replay on the VM with `tuner-trace`; keep the folder under 50 MB.
+Debug captures from the phone (a WAV plus its JSON note each), for replay on the VM with `tuner-trace`. Everything here except this README is git-ignored: the repository is public, and a capture records the room. Copy captures to the VM with `gcloud compute scp capture-* <user>@<instance>:~/from-mac/ --zone <zone>`.

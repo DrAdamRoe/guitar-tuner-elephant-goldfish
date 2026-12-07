@@ -1478,6 +1478,19 @@ which records the two review rounds of the brainstorm.
     from the author's Apple account goes into the public repository.
     Repeating entry 41 per clone is accepted.
 
+#### Alternative 35: Committing debug captures
+
+*   **Mechanism**: save captures in `debug-captures/` and push them; the
+    agent reads them after `git pull`. Entry 73 as first written.
+*   **Pros**: one channel (git) for everything; captures are kept with the
+    commit they were made on.
+*   **Cons**: the repository is public, and a capture is 5 s of the
+    phone's microphone: anything said or heard in the room is published.
+    WAVs also grow the history permanently.
+*   **Reason for Rejection**: Rejected by author in milestone 3: captures
+    stay on the Mac (git-ignored) and go to the VM by `gcloud compute scp`,
+    like `mac-check.log`.
+
 ## Risks & Mitigations
 
 | Risk | Impact | Mitigation | Milestone |
@@ -1638,7 +1651,7 @@ one before it has passed.
                                   run on Mac or Simulator for flow
                                     (required before 1st install)
         ▲                                     │                                    │
-        └─ mac-check.log: gcloud compute scp or paste; captures, notes: git push ──┘
+        └─ mac-check.log, captures: gcloud compute scp; notes: chat; git push ─────┘
 ```
 
 **Stage 1, Linux (agent):**
@@ -1701,7 +1714,8 @@ repeats. Nothing goes to the phone until `mac-check.sh` passes.
     debug overlay to read values on screen.
 3.  Send observations back as notes in the chat. If something looks wrong,
     use the Capture button and AirDrop the files to the Mac, save them in
-    `debug-captures/`, then push. The agent replays them with
+    `debug-captures/` (git-ignored), then copy them to the VM with
+    `gcloud compute scp` into `~/from-mac/`. The agent replays them with
     `tuner-trace`.
 
 The app makes no network connections.
@@ -1758,8 +1772,9 @@ Entries are numbered for stable references, not in file order. Entries
 ##### 3. `.gitignore` (Create)
 
 *   **Proposed Changes**: `.build/`, `.swiftpm/`, `*.xcuserstate`,
-    `xcuserdata/`, `DerivedData/`, `.DS_Store`. Debug captures are not
-    ignored: they go in `debug-captures/` and are committed (entry 73).
+    `xcuserdata/`, `DerivedData/`, `.DS_Store`. Added in milestone 3:
+    `mac-check.log`, `App/FreeAsInGuitar.xcodeproj/` (Alternative 34), and
+    `debug-captures/*` except its `README.md` (Alternative 35).
 *   **Why**: keeps build output and per-user Xcode state out of git.
 
 ##### 4. `LICENSE` (Create)
@@ -3086,7 +3101,8 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
     4.  Presents a `UIActivityViewController` with both files.
 *   **Why**: gets an odd case from the phone to the VM, where `tuner-trace`
     can replay it. The author saves both files into `debug-captures/` on
-    the Mac and pushes them.
+    the Mac (git-ignored) and copies them to the VM's `~/from-mac/` with
+    `gcloud compute scp`.
 
 ##### 54. `App/FreeAsInGuitar/BuildInfo.swift` (Create; rewritten by `tag-device-build.sh`)
 
@@ -3301,10 +3317,12 @@ added during milestone 1, and 80–81 during milestone 2.
 
 *   **Proposed Changes**: a committed folder with a `README.md` of one
     line. Each capture is a WAV plus its JSON note, saved here by the
-    author and pushed. The folder stays under 50 MB in total, the brief's
-    cap on committed audio; older captures are deleted when it grows past
-    that.
-*   **Why**: `tuner-trace` on the VM reads captures from here.
+    author on the Mac. Changed in milestone 3: captures are git-ignored
+    (Alternative 35) and copied to the VM's `~/from-mac/` with `gcloud
+    compute scp`, so the brief's 50 MB cap on committed audio no longer
+    applies to them.
+*   **Why**: one place on the Mac for captures; `tuner-trace` on the VM
+    reads them from `~/from-mac/`.
 
 ##### 74. `Tests/TunerCoreTests/RingBufferTests.swift` (Create)
 

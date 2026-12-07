@@ -134,8 +134,13 @@ whether to keep both methods or only one (see the design doc, entry 81).
 
 Also for milestone 3: the minimal screen shows Hz, cents and the nearest
 string; the overlay updates; "Capture" opens the share sheet with a WAV and
-a JSON note. Save a capture into `debug-captures/` and push it, so the agent
-can replay it with `tuner-trace`.
+a JSON note. AirDrop a capture to the Mac, save it in `debug-captures/`
+(git-ignored: the repository is public) and copy it to the VM, so the agent
+can replay it with `tuner-trace`:
+
+```sh
+gcloud compute scp debug-captures/capture-* <user>@<instance>:~/from-mac/ --zone <zone>
+```
 
 ## Each tagged install (a Debug build, run from Xcode)
 
