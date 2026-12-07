@@ -220,10 +220,11 @@ The problem looks simple, but four parts of it are hard:
     lower-level audio callback (`AVAudioSinkNode`). Measured in milestone 3
     (iPhone 15, iOS 27.2.1, build `device-20261207-2`): the chunk interval
     is a steady 100 ms (4800 samples at 48 kHz) with both difference
-    methods, with 0 dropped chunks over 30 s. Decided by the author:
-    request smaller blocks with `setPreferredIOBufferDuration` (about
-    21 ms) and measure again; `AVAudioSinkNode` stays the fallback if iOS
-    keeps 100 ms.
+    methods, with 0 dropped chunks over 30 s. Requesting about 21 ms with
+    `setPreferredIOBufferDuration` changed nothing (still 100 ms), so it
+    was removed again. Decided by the author: 100 ms is accepted for now,
+    and Q1 is reopened if the display feels slow (`AVAudioSinkNode` is
+    then the option to try).
 *   **Q2. Free account to paid account.** It isn't verified whether an app ID
     first registered under a free Personal Team can move to a paid team later.
     The `.dev` suffix sidesteps this for now.
@@ -846,9 +847,7 @@ The device checklist and the debug overlay cover those.
 AudioInput owns the `AVAudioEngine` and the audio session.
 
 *   **Session:** category `.record`, mode `.measurement`, no Bluetooth
-    options. It asks for the built-in microphone as the preferred input,
-    and (added in milestone 3, Q1) for an I/O buffer of
-    `tapBufferSize` / 48000 s, about 21 ms.
+    options. It asks for the built-in microphone as the preferred input.
 *   **Permission:** `AVAudioApplication.requestRecordPermission`. The result
     becomes `permissionGranted` or `permissionDenied`.
 *   **Tap:** `installTap` on the input node, at the node's own format. The tap
@@ -1499,6 +1498,20 @@ which records the two review rounds of the brainstorm.
     stay on the Mac (git-ignored) and go to the VM by `gcloud compute scp`,
     like `mac-check.log`.
 
+#### Alternative 36: Keeping both difference methods
+
+*   **Mechanism**: keep `DifferenceMethod` with `fft` and `direct` (the
+    `SIMD8` direct sum) in `TunerCore`, selectable from the overlay.
+*   **Pros**: the direct sum is exact in Float and simple to read; a
+    second implementation to compare against on the phone.
+*   **Cons**: about 3 times the work (Mac: 0.169 s against 0.060 s per
+    10 s of audio), a second unsafe-pointer loop, an overlay control and
+    a test that exist only for the comparison.
+*   **Reason for Rejection**: Rejected by author at the end of milestone
+    3: both passed the speed check on the iPhone with no visible
+    difference, so only the FFT is kept. `YINTests` still checks it
+    against a Double direct sum.
+
 ## Risks & Mitigations
 
 | Risk | Impact | Mitigation | Milestone |
@@ -1542,7 +1555,7 @@ only file the app parses is its own provisioning profile.
             it unspecialised. It now takes an `ArraySlice<Float>`. Hot
             helpers called from another file in `TunerCore` must not be
             generic.
-        *   The difference function can now also be computed through the
+        *   The difference function is now computed through the
             autocorrelation with an FFT (entry 81). Measured back to back
             with `tuner-trace --bench`: FFT 0.22 s, direct 0.73 s per 10 s
             of audio (3.3 times). The performance test with the FFT took
@@ -1550,15 +1563,14 @@ only file the app parses is its own provisioning profile.
             On the Mac (milestone 3, Apple silicon): FFT 0.060 s, direct
             0.169 s per 10 s of audio (2.8 times; 0.6 % and 1.7 % of real
             time).
-        *   Both methods stay in `TunerCore` (`DifferenceMethod`), and the
-            FFT is the default. A test checks that they give the same
-            readings. The VM is not the target: the author compares both
-            on the Mac (`tuner-trace --bench`) and on the iPhone (the
-            overlay's method switch, during the milestone 3 speed check),
-            then decides whether to keep both, or only one. On the iPhone
-            (milestone 3) both passed the speed check, with 0 dropped
-            chunks and a steady 100 ms chunk interval, and the author saw
-            no difference between them.
+        *   Both methods were kept through milestone 3 and compared on
+            the Mac (`tuner-trace --bench`) and on the iPhone (an overlay
+            switch, during the speed check). On the iPhone both passed,
+            with 0 dropped chunks and a steady 100 ms chunk interval, and
+            the author saw no difference between them. Decided by the
+            author at the end of milestone 3: only the FFT is kept
+            (Alternative 36). The direct sum survives only as the test
+            reference in `YINTests`.
     *   Budgets:
         *   on Linux, the performance test processes 10 s of audio in under
             1 s in a release build. `scripts/test.sh --full` runs it on its
@@ -1703,8 +1715,7 @@ one before it has passed.
     *   the app launches and the minimal screen appears;
     *   the permission prompt, then readings that change when a string is
         played near the Mac's microphone;
-    *   the debug overlay updates, "Method" switches, and "Capture" opens
-        the share sheet;
+    *   the debug overlay updates, and "Capture" opens the share sheet;
     *   from milestone 5:
         *   the broken-string button;
         *   swipes and taps in manual mode;
@@ -1892,10 +1903,9 @@ Rule for every file in this target: no `import` statements, except in
     `[Float]`. Lag bounds: `minLag = Int((sampleRate / maxHz)
     .rounded(.down))` and `maxLag = Int((sampleRate / minHz)
     .rounded(.up))`.
-    *   `difference(window, maxLag, method) -> [Float]`, step 2 of the
+    *   `difference(window, maxLag) -> [Float]`, step 2 of the
         paper. It calls `DifferenceFunction` (entry 81), which computes the
-        values through an FFT (the default) or with `directDifference`, the
-        direct sum. `analyze` has a variant that takes a
+        values through an FFT. `analyze` has a variant that takes a
         `DifferenceFunction` to reuse, which the detector holds so it
         allocates nothing per hop. Its correctness is tested in `YINTests`
         against the direct sum; its speed by the performance test.
@@ -2261,8 +2271,9 @@ Rule for every file in this target: no `import` statements, except in
         pluckID, lag, subharmonic multiple k, and RMS. At the end it prints
         the final `Display`.
     *   `tuner-trace --bench` (added in milestone 2) times the detector
-        with each `DifferenceMethod` on 10 s of a `phoneLike` low E, 5 runs
-        each, and prints the median and the fastest.
+        on 10 s of a `phoneLike` low E, 5 runs, and prints the median and
+        the fastest. Until the end of milestone 3 it timed both difference
+        methods.
     *   `tuner-trace --level <Hz> <file.wav>`. It measures the level of each
         of the first three harmonics of `<Hz>` with a single-frequency
         (Goertzel) filter over the whole file. The noise floor is the median
@@ -2826,20 +2837,17 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
     *   `start()`, in this order:
         1.  set the session category and mode (`.record`, `.measurement`,
             no options);
-        2.  request an I/O buffer duration of `tapBufferSize` / 48000 s
-            with `setPreferredIOBufferDuration` (added in milestone 3, Q1;
-            a failure is ignored, since it is only a request);
-        3.  activate the session;
-        4.  `setPreferredInput` with the built-in mic port from
+        2.  activate the session;
+        3.  `setPreferredInput` with the built-in mic port from
             `availableInputs` (Apple requires an active session for this);
-        5.  create a new `AVAudioEngine`, replacing any previous one;
-        6.  read `inputNode.outputFormat(forBus: 0)`;
-        7.  guard that its sample rate and channel count are above 0;
-        8.  install the tap with `bufferSize: TunerConstants.tapBufferSize`
+        4.  create a new `AVAudioEngine`, replacing any previous one;
+        5.  read `inputNode.outputFormat(forBus: 0)`;
+        6.  guard that its sample rate and channel count are above 0;
+        7.  install the tap with `bufferSize: TunerConstants.tapBufferSize`
             (a request only) at that format;
-        9.  `prepare()`;
-        10. `start()`;
-        11. register the configuration-change observer for this engine.
+        8.  `prepare()`;
+        9.  `start()`;
+        10. register the configuration-change observer for this engine.
 
         If any step fails, it tears down whatever had started (tap, engine,
         session) and sends `audioStartFailed` with `Task { @MainActor in
@@ -3095,11 +3103,9 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
         *   the `BuildInfo.tag`;
         *   the measured chunk interval.
     *   A "Capture" button calls `CaptureExporter`.
-    *   A "Method" button switches the detector's `DifferenceMethod`
-        between `fft` and `direct` (`TunerModel.toggleDifferenceMethod`,
-        then `AnalysisActor.setDifferenceMethod`, which makes a new
-        detector keeping the pluck IDs). Added in milestone 3 for the
-        speed check. The capture note records the method too.
+    *   During milestone 3 a "Method" button switched between the `fft`
+        and `direct` difference methods for the speed check. It was
+        removed with the direct method (Alternative 36).
 *   **Why**: milestone 3 debugging and Q1.
 
 ##### 53. `App/FreeAsInGuitar/CaptureExporter.swift` (Create, `#if DEBUG`)
@@ -3231,9 +3237,8 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
         limits. Installing and trusting the build may need Wi-Fi. Check that the phone still runs iOS 27.2.1 and the Mac
         Xcode 27.2 (see "Linux → Mac → iPhone workflow"); if either has
         changed, check that Xcode supports the phone's iOS first.
-    *   **Milestone 3, speed check, once per difference method** (the
-        overlay's "Method" button switches between `fft` and `direct`;
-        added in milestone 2, see entry 81): in the Debug build on the
+    *   **Milestone 3, speed check** (run once per difference method
+        while both existed, see entry 81): in the Debug build on the
         phone, let one string ring for 30 s. Pass if:
         *   the overlay's dropped chunks stay at 0;
         *   the chunk interval stays within ±10 % of its median;
@@ -3433,16 +3438,16 @@ added during milestone 1, and 80–81 during milestone 2.
         direct sum. It keeps its buffers between calls.
     *   `Math.swift` gains `cosd` and `sind` for the twiddles.
 
-    The FFT's inner loop and the direct sum's `SIMD8` loop are the two
-    places in `TunerCore` that use unsafe buffer pointers.
-    `DifferenceMethod` (`fft`, the default, or `direct`) selects the
-    implementation; `Detector` takes it as an optional `init` argument.
-    The direct sum stays as `directDifference` in `YIN.swift`.
+    The FFT's inner loop is the one place in `TunerCore` that uses unsafe
+    buffer pointers. Until the end of milestone 3, `DifferenceMethod`
+    (`fft` or `direct`) selected between this and the direct sum
+    (`directDifference` in `YIN.swift`, with `SIMD8` loops). The author
+    then kept only the FFT (Alternative 36): the enum, the `Detector`
+    argument, `directDifference` and the overlay's switch were removed.
 *   **Why**: the direct sum missed the Linux budget of 10 s of audio in
     under 1 s once the VM's shared CPU was throttled (see Performance).
     The FFT version needs about a tenth of the arithmetic and is more
-    precise, since it works in Double. Both are kept until they have been
-    compared on the Mac and the iPhone.
+    precise, since it works in Double.
 
 ### Verification Plan
 

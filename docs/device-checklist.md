@@ -77,8 +77,7 @@ NG9): its microphone and audio path aren't the phone's.
 3.  Check:
     - [ ] the minimal screen appears (string, Hz, cents, state);
     - [ ] playing a string near the Mac changes the readings;
-    - [ ] the debug overlay updates, and "Method" switches between `fft`
-          and `direct`;
+    - [ ] the debug overlay updates;
     - [ ] "Capture" opens the share sheet with a WAV and a JSON note.
 4.  Stop (⌘.), choose an iPhone Simulator (for example iPhone 18 Pro) as
     the destination, and repeat. The Simulator uses the Mac's microphone;
@@ -105,15 +104,15 @@ bottom pane, ⇧⌘C) to the agent, with any personal paths removed.
 - [ ] Wireless debugging on, if wanted.
 - [ ] Free account limits: each install lasts 7 days.
 
-## Milestone 3: speed check (once per difference method)
+## Milestone 3: speed check
 
-The detector can compute its difference function two ways: `fft` (the
-default) and `direct` (the original sum, about 3 times the work). The
-overlay's "Method" button switches between them. Run the check once with
-each.
+In milestone 3 the detector had two difference methods, `fft` and `direct`
+(the original sum, about 3 times the work), and the check ran once with
+each. Both passed; only `fft` is kept (design doc, Alternative 36). The
+results stay here for reference.
 
-On the Mac first: `swift run -c release tuner-trace --bench` prints both
-timings for 10 s of audio. Note them here.
+On the Mac: `swift run -c release tuner-trace --bench` prints the timing
+for 10 s of audio.
 
 | Machine | fft | direct |
 |---|---|---|
@@ -124,17 +123,16 @@ timings for 10 s of audio. Note them here.
 |---|---|---|
 | iPhone 15, iOS 27.2.1: dropped / chunk interval | 0 / 100 ms steady | 0 / 100 ms steady |
 
-Then in the Debug build on the phone, for each method, let one string ring
-for 30 s. Pass if:
+In the Debug build on the phone, let one string ring for 30 s. Pass if:
 
 - [ ] the overlay's dropped chunks stay at 0;
 - [ ] the chunk interval stays within ±10 % of its median;
 - [ ] `TunerCore` is compiled with `-O`: run `scripts/check-core-optimised.sh`
       on the Mac (it prints PASSED or FAILED).
 
-This confirms `TunerCore` is optimised in Debug. If it fails with both
-methods, switch to Alternative 30 of the design doc. If both pass, decide
-whether to keep both methods or only one (see the design doc, entry 81).
+This confirms `TunerCore` is optimised in Debug. If it fails, switch to
+Alternative 30 of the design doc. The chunk interval was 100 ms on the
+iPhone 15 (design doc, Q1: accepted for now).
 
 Also for milestone 3: the minimal screen shows Hz, cents and the nearest
 string; the overlay updates; "Capture" opens the share sheet with a WAV and

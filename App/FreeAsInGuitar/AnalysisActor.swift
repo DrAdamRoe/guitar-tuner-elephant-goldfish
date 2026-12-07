@@ -13,9 +13,6 @@ actor AnalysisActor {
   }
 
   private var detector: Detector?
-  /// How the detector computes the difference function; switchable in
-  /// debug builds to compare speeds on the phone.
-  private(set) var differenceMethod: DifferenceMethod = .fft
   private var capture: RingBuffer?
   private var sampleRate: Double = 0
   private var epoch = 0
@@ -49,9 +46,7 @@ actor AnalysisActor {
     if rate != sampleRate || detector == nil {
       // A new rate: a new detector that carries on the pluck IDs, and a
       // capture buffer that never mixes two rates.
-      detector = Detector(
-        sampleRate: rate, firstPluckID: detector?.pluckID ?? 0,
-        differenceMethod: differenceMethod)
+      detector = Detector(sampleRate: rate, firstPluckID: detector?.pluckID ?? 0)
       capture = RingBuffer(capacity: Int(TunerConstants.captureSeconds * rate))
       sampleRate = rate
     }
@@ -82,17 +77,6 @@ actor AnalysisActor {
 
   /// Resets the detector for a newer epoch. Resets run as separate tasks
   /// and can arrive out of order, so an older epoch is ignored.
-  /// Switches the difference method: a new detector, keeping the pluck IDs.
-  /// The next readings come from a fresh window, as after a reset.
-  func setDifferenceMethod(_ method: DifferenceMethod) {
-    guard method != differenceMethod else { return }
-    differenceMethod = method
-    if let old = detector {
-      detector = Detector(
-        sampleRate: old.sampleRate, firstPluckID: old.pluckID, differenceMethod: method)
-    }
-  }
-
   func reset(epoch newEpoch: Int) {
     guard newEpoch > epoch else { return }
     detector?.reset()

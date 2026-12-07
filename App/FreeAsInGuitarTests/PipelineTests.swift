@@ -86,20 +86,6 @@ nonisolated final class StubSource: AudioSource {
     #expect(scenario.matches(shown), "\(name): shown \(shown)")
   }
 
-  /// The direct difference method, switched on as the overlay does, gives
-  /// the same end-to-end result.
-  @Test func scenarioWithDirectDifferenceMethod() async {
-    let scenario = Scenario.all.first { $0.name == "auto-low-e-then-a-sharp" }!
-    let rendered = render(scenario, sampleRate: Self.sampleRate)
-    let (model, analysis) = await makePipeline()
-    model.toggleDifferenceMethod()
-    await model.waitForEffects()
-    #expect(await analysis.differenceMethod == .direct)
-    let shown = await drive(
-      rendered.audio, events: rendered.events, model: model, analysis: analysis)
-    #expect(scenario.matches(shown), "shown \(shown)")
-  }
-
   /// At full speed with a slow consumer, every chunk of the bundled
   /// `stream-test.wav` arrives, in order.
   @Test func fileSourceDeliversEveryChunkInOrder() async throws {
