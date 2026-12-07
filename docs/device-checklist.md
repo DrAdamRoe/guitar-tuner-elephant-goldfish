@@ -91,9 +91,17 @@ bottom pane, ⇧⌘C) to the agent, with any personal paths removed.
 
 - [ ] Check that the phone still runs iOS 27.2.1 and the Mac Xcode 27.2. If
       either changed, check that Xcode supports the phone's iOS first.
+- [ ] Connect the phone by cable, unlock it and trust the Mac. Choose it in
+      Xcode's destination menu (Xcode 27.2 has no Window → Devices and
+      Simulators). Keep it unlocked while Xcode shows "iPhone needs to be
+      unlocked…" and then "Copying OS library" (several minutes, once). If
+      the unlock message stays, quit and reopen Xcode with the phone
+      connected and unlocked.
 - [ ] Developer Mode on (Settings → Privacy & Security; the phone reboots).
 - [ ] Trust the developer certificate (Settings → General → VPN & Device
-      Management). This may need Wi-Fi.
+      Management → your Apple ID → Trust). The entry appears only after the
+      first install, which stops at "Untrusted Developer". This may need
+      Wi-Fi.
 - [ ] Wireless debugging on, if wanted.
 - [ ] Free account limits: each install lasts 7 days.
 
