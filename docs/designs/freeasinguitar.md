@@ -2739,9 +2739,9 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
     2.  Set the deployment target to iOS 17 (choose 17 in the menu; Xcode
         fills in a minor version, 17.6 with Xcode 27.2, and that is fine:
         any iOS 17.x matches `Package.swift`'s `.iOS(.v17)`). Under
-        General → Supported Destinations, keep iPhone and the Mac destination ("Mac (Designed
-        for iPhone)" or "(Designed for iPad)"), and remove any others
-        (Alternative 32).
+        General → Supported Destinations, keep iPhone and the Mac
+        destination ("Mac (Designed for iPhone)" or "(Designed for
+        iPad)"), and remove any others (Alternative 32).
     3.  Set the bundle identifier to
         `io.github.dradamroe.elephant-goldfish-guitar-tuner.dev` and the
         display name to `FreeAsInGuitar`.
