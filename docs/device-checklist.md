@@ -110,6 +110,12 @@ bottom pane, ⇧⌘C) to the agent, with any personal paths removed.
       Wi-Fi.
 - [ ] Wireless debugging on, if wanted.
 - [ ] Free account limits: each install lasts 7 days.
+- [ ] If a reinstall hangs (Xcode stays on "Debugging on iPhone" and the
+      app icon on the phone stays on "Installing"): stop Xcode (⌘.), remove
+      the stalled app on the phone (touch and hold the icon → Remove App),
+      then run again. Stopping, reconnecting the cable and restarting Xcode
+      did not help (milestone 3). After the app is removed, the microphone
+      prompt appears again.
 
 ## Milestone 3: speed check
 
