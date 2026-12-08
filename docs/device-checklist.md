@@ -34,13 +34,14 @@ already exists, because the agent has written the Swift files into it.
 3.  Open `App/FreeAsInGuitar.xcodeproj`. The three folders are synchronized
     groups, so Xcode picks up the files already there.
 4.  Carry on with entry 41 steps 2–9.
-5.  Run `scripts/mac-check.sh`. Commit only
+5.  Run `scripts/mac-check.sh`. It writes `debug-captures/mac-check.log`.
+    Commit only
     `App/FreeAsInGuitar/Assets.xcassets/` (the project folder is
     git-ignored). Copy the log and the project file to the VM, so the agent
     can check them:
 
     ```sh
-    gcloud compute scp mac-check.log App/FreeAsInGuitar.xcodeproj/project.xcproj \
+    gcloud compute scp debug-captures/mac-check.log App/FreeAsInGuitar.xcodeproj/project.xcproj \
       <user>@<instance>:~/from-mac/ --zone <zone>
     ```
 

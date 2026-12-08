@@ -1,1 +1,6 @@
-Debug captures from the phone (a WAV plus its JSON note each), for replay on the VM with `tuner-trace`. Everything here except this README is git-ignored: the repository is public, and a capture records the room. Copy captures to the VM with `gcloud compute scp capture-* <user>@<instance>:~/from-mac/ --zone <zone>`.
+Files from the Mac for the agent on the VM, git-ignored except this README (the repository is public):
+
+- Debug captures from the phone (a WAV plus its JSON note each), for replay with `tuner-trace`. A capture records the room.
+- `mac-check.log`, written by `scripts/mac-check.sh`.
+
+Copy them to the VM with `gcloud compute scp debug-captures/* <user>@<instance>:~/from-mac/ --zone <zone>`, or name single files (`debug-captures/mac-check.log`).

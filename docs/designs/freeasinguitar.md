@@ -1704,9 +1704,9 @@ one before it has passed.
     With `--clean`, both `xcodebuild` steps build into a new, temporary
     folder, so nothing from an earlier build is reused (see entry 68).
 
-    It writes the results to `mac-check.log` at the repository root. The
-    repository is public, so the log is not committed (it is in
-    `.gitignore`): the author copies it to the VM with `gcloud compute
+    It writes the results to `debug-captures/mac-check.log` (at the
+    repository root until milestone 3). The repository is public, so the
+    log is not committed (the folder is git-ignored): the author copies it to the VM with `gcloud compute
     scp` into `~/from-mac/`, or pastes its last 50 lines into the chat.
 2.  From milestone 5: open Xcode and look through the `#Preview`s in
     `TunerView.swift`. There is one preview per display state in both
@@ -1798,8 +1798,10 @@ Entries are numbered for stable references, not in file order. Entries
 
 *   **Proposed Changes**: `.build/`, `.swiftpm/`, `*.xcuserstate`,
     `xcuserdata/`, `DerivedData/`, `.DS_Store`. Added in milestone 3:
-    `mac-check.log`, `App/FreeAsInGuitar.xcodeproj/` (Alternative 34), and
-    `debug-captures/*` except its `README.md` (Alternative 35).
+    `/mac-check.log` (the log's old location),
+    `App/FreeAsInGuitar.xcodeproj/` (Alternative 34), and
+    `debug-captures/*` except its `README.md` (Alternative 35; it also
+    holds `mac-check.log`).
 *   **Why**: keeps build output and per-user Xcode state out of git.
 
 ##### 4. `LICENSE` (Create)
@@ -2642,7 +2644,7 @@ calls `swift` first sources `scripts/swift-env.sh` (entry 76) and calls
         with `-destination id=<udid>` and
         `-only-testing:FreeAsInGuitarTests` (the integration tests). With
         `--ui`, it also runs `-only-testing:FreeAsInGuitarUITests`.
-    4.  Writes `mac-check.log`. The log starts with a header giving the
+    4.  Writes `debug-captures/mac-check.log`. The log starts with a header giving the
         date, the git commit, `xcodebuild -version`, `swift --version` and
         the Simulator used. Then come the test summary and the errors and
         warnings (filtered with `grep -E "error:|warning:|failed"`), and
@@ -3336,13 +3338,14 @@ added during milestone 1, and 80–81 during milestone 2.
 *   **Why**: the template's placeholder tests, replaced by entries 57 and
     58.
 
-##### 72. `mac-check.log` (Create, generated)
+##### 72. `debug-captures/mac-check.log` (Create, generated)
 
 *   **Proposed Changes**: written by `scripts/mac-check.sh` on the Mac and
     ignored by git (changed in milestone 3: the repository is public).
     After each run the author copies it to the VM with `gcloud compute
-    scp` into
-    `~/from-mac/`.
+    scp` into `~/from-mac/`. Moved from the repository root into
+    `debug-captures/` in milestone 3, at the author's request, so
+    everything bound for the VM is in one folder.
 *   **Why**: the channel that brings Mac compile and test results back to
     the agent.
 
@@ -3354,8 +3357,9 @@ added during milestone 1, and 80–81 during milestone 2.
     (Alternative 35) and copied to the VM's `~/from-mac/` with `gcloud
     compute scp`, so the brief's 50 MB cap on committed audio no longer
     applies to them.
-*   **Why**: one place on the Mac for captures; `tuner-trace` on the VM
-    reads them from `~/from-mac/`.
+    Since milestone 3 the folder also holds `mac-check.log` (entry 72).
+*   **Why**: one place on the Mac for everything bound for the VM;
+    `tuner-trace` on the VM reads captures from `~/from-mac/`.
 
 ##### 74. `Tests/TunerCoreTests/RingBufferTests.swift` (Create)
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Mac-only check (design doc, entry 68). Runs the package tests through the
 # Darwin path, compiles the iOS app, runs the Simulator integration tests
-# (and with --ui the UI tests), and writes mac-check.log for the agent. The
-# log is git-ignored: copy it to the VM with `gcloud compute scp`.
+# (and with --ui the UI tests), and writes debug-captures/mac-check.log for
+# the agent. The folder is git-ignored: copy the log to the VM with
+# `gcloud compute scp`.
 # --clean builds into a new, temporary build folder instead of Xcode's own,
 # so nothing from an earlier build is reused. Use it when a link error
 # names a function that no longer exists in the source (a stale build).
@@ -26,6 +27,7 @@ if [ "$(uname -s)" != "Darwin" ]; then
   exit 2
 fi
 
+log=debug-captures/mac-check.log
 full=$(mktemp -t mac-check)
 # With --clean, both xcodebuild steps share one new build folder, removed on
 # exit. Xcode's own build folder is untouched.
@@ -89,7 +91,8 @@ else
     -scheme FreeAsInGuitar -destination "id=$udid" ${dd_args[@]+"${dd_args[@]}"} "${only[@]}"
 fi
 
-# The log is committed to a public repository, so nothing personal goes in:
+# The log leaves the Mac and the repository is public, so nothing personal
+# goes in:
 # paths inside the repository become relative ("./App/..."), keeping file
 # and line numbers in errors; then any line that still has a home or temp
 # folder path, the username, a signing identity, a team ID or an email
@@ -130,10 +133,10 @@ redact() {
   echo
   echo "## Last 500 lines"
   tail -500 "$full"
-} | redact > mac-check.log
+} | redact > "$log"
 
 echo
-echo "Wrote mac-check.log ($([ "$status" = 0 ] && echo passed || echo FAILED))."
+echo "Wrote $log ($([ "$status" = 0 ] && echo passed || echo FAILED))."
 if [ "$status" != 0 ] && [ "$clean" = 0 ] && grep -q "Undefined symbol" "$full"; then
   echo "The link failed on a missing symbol. If the source no longer uses it, the"
   echo "build reused old files: run scripts/mac-check.sh --clean, and in Xcode use"
@@ -141,7 +144,7 @@ if [ "$status" != 0 ] && [ "$clean" = 0 ] && grep -q "Undefined symbol" "$full";
 fi
 cat <<'EOF'
 Copy it (and, if the agent asked, the project file) to the VM:
-  gcloud compute scp mac-check.log App/FreeAsInGuitar.xcodeproj/project.xcproj \
+  gcloud compute scp debug-captures/mac-check.log App/FreeAsInGuitar.xcodeproj/project.xcproj \
     <user>@<instance>:~/from-mac/ --zone <zone>
 <user> is your username on the VM; for <instance> and <zone>, run:
   gcloud compute instances list
