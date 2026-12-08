@@ -4,3 +4,17 @@
 xcuserdata/
 DerivedData/
 .DS_Store
+# Debug captures are recordings from the phone's microphone: kept on the
+# Mac and copied to the VM by scp, not committed (Alternative 35).
+# scripts/mac-check.sh writes mac-check.log here too, for the same trip. The
+# folder itself and its README stay. `/*` rather than `/`, because git
+# can't re-include a file inside an ignored directory.
+debug-captures/*
+!debug-captures/README.md
+
+# Where mac-check.log was written before milestone 3 moved it into
+# debug-captures/; kept so an old copy on the Mac stays out of git.
+/mac-check.log
+# The Xcode project is made by hand on each Mac (design doc, entry 41) and
+# not committed: it would carry the signing team ID (Alternative 34).
+App/FreeAsInGuitar.xcodeproj/

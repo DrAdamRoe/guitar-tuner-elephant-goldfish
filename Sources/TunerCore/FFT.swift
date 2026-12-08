@@ -130,19 +130,9 @@ struct FFT: Sendable {
 /// This gives the same values as the direct sum (in Double, so more
 /// precisely) for about a tenth of the work. Holds its buffers, so the
 /// detector allocates nothing per hop.
-/// How the detector computes YIN's difference function. Both give the same
-/// values; they differ in speed. `fft` is the default.
-public enum DifferenceMethod: String, Sendable, Equatable, CaseIterable {
-  /// Through the autocorrelation, with an FFT: about a tenth of the work.
-  case fft
-  /// The direct sum, with `SIMD8` loops: simpler, and exact in Float.
-  case direct
-}
-
 struct DifferenceFunction: Sendable {
   let count: Int
   let maxLag: Int
-  let method: DifferenceMethod
   private let fft: FFT
   private var re: [Double]
   private var im: [Double]
@@ -150,11 +140,10 @@ struct DifferenceFunction: Sendable {
 
   /// For inputs of `count` samples: a window of `count − maxLag`, then
   /// `maxLag` more.
-  init(count: Int, maxLag: Int, method: DifferenceMethod = .fft) {
+  init(count: Int, maxLag: Int) {
     precondition(count - maxLag > 0 && maxLag >= 0, "difference needs window + maxLag samples")
     self.count = count
     self.maxLag = maxLag
-    self.method = method
     // No circular wrap-around: every index j + τ used is below `count`.
     var n = 2
     while n < count { n *= 2 }
@@ -167,7 +156,6 @@ struct DifferenceFunction: Sendable {
   /// `d[τ]` for τ in `0...maxLag`; `d[0] = 0`.
   mutating func compute(_ x: [Float]) -> [Float] {
     precondition(x.count == count)
-    if method == .direct { return directDifference(x, maxLag: maxLag) }
     let n = fft.size
     let w = count - maxLag
 

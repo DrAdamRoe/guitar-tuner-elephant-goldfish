@@ -37,12 +37,7 @@ public struct Detector: Sendable {
   /// False until the first pitched reading since `init` or `reset()`.
   private var hasPitched = false
 
-  /// How the difference function is computed (see `DifferenceMethod`).
-  public let differenceMethod: DifferenceMethod
-
-  public init(sampleRate: Double, firstPluckID: Int = 0, differenceMethod: DifferenceMethod = .fft)
-  {
-    self.differenceMethod = differenceMethod
+  public init(sampleRate: Double, firstPluckID: Int = 0) {
     typealias C = TunerConstants
     self.sampleRate = sampleRate
     self.pluckID = firstPluckID
@@ -56,8 +51,7 @@ public struct Detector: Sendable {
     settleSpan = samples(C.settleSpanSeconds)
     hold = samples(C.holdSeconds)
     ring = RingBuffer(capacity: window + maxLag)
-    differenceFunction = DifferenceFunction(
-      count: window + maxLag, maxLag: maxLag, method: differenceMethod)
+    differenceFunction = DifferenceFunction(count: window + maxLag, maxLag: maxLag)
   }
 
   /// Clears everything except `pluckID` and the sample clock. Called when the

@@ -206,7 +206,9 @@ The problem looks simple, but four parts of it are hard:
     Running the app on the Mac or in the Simulator is allowed for checking
     screens and flow (see [Linux → Mac → iPhone
     workflow](#linux--mac--iphone-workflow)). The Mac also plays the G2 test
-    tones.
+    tones. On the Mac the app runs as the iOS app ("Designed for iPhone" or
+    "Designed for iPad" on Apple silicon); a native macOS app is out of
+    scope (Alternatives 32 and 33, decided in milestone 3).
 *   **NG10.** Accuracy against an absolute reference beyond G2. When playing alone, a
     shared offset of a few cents across all six strings can't be heard.
 
@@ -215,7 +217,14 @@ The problem looks simple, but four parts of it are hard:
 *   **Q1. `installTap` chunk interval.** The microphone tap may deliver audio in
     chunks of about 100 ms. That would delay the first reading and the
     settled reading. Measure in [milestone 3](#build-order-milestones). If it is too slow, consider a
-    lower-level audio callback (`AVAudioSinkNode`).
+    lower-level audio callback (`AVAudioSinkNode`). Measured in milestone 3
+    (iPhone 15, iOS 27.2.1, build `device-20261207-2`): the chunk interval
+    is a steady 100 ms (4800 samples at 48 kHz) with both difference
+    methods, with 0 dropped chunks over 30 s. Requesting about 21 ms with
+    `setPreferredIOBufferDuration` changed nothing (still 100 ms), so it
+    was removed again. Decided by the author: 100 ms is accepted for now,
+    and Q1 is reopened if the display feels slow (`AVAudioSinkNode` is
+    then the option to try).
 *   **Q2. Free account to paid account.** It isn't verified whether an app ID
     first registered under a free Personal Team can move to a paid team later.
     The `.dev` suffix sidesteps this for now.
@@ -754,7 +763,7 @@ code are what change. Tests refer to the values by name, never by number.
 | `onsetRiseDB` | 6 dB | loudness rise over the quietest recent frame that marks a pluck | 4 |
 | `onsetLookbackSeconds` | 0.05 s | how far back "recent" reaches for `onsetRiseDB` | 4 |
 | `onsetRefractorySeconds` | 0.1 s | no new pluck within this time of the last | 4 |
-| `silenceDBFS` | −50 dBFS | frame loudness below this is silence | 4 |
+| `silenceDBFS` | −70 dBFS (−50 until milestone 3: the first phone capture, a loud low E at 20 cm peaking at −35 dBFS, fell below −50 after 1.5 s while still reading at confidence 0.99, and read cleanly down to −67) | frame loudness below this is silence | 4 |
 | `settleSkipSeconds` | 0.25 s | rough period after a pluck | 4 |
 | `settleMinFrames` | 3 | frames needed in the settle window before a reading counts as settled | 4 |
 | `settleSpanSeconds` | 0.5 s | settled median window | 4 |
@@ -1435,6 +1444,74 @@ which records the two review rounds of the brainstorm.
 *   **Reason for Rejection**: Rejected by author: an environment switch on
     each slow test scales better and keeps one test target.
 
+#### Alternative 32: A native macOS destination (multiplatform target)
+
+*   **Mechanism**: one SwiftUI target built for iOS and macOS (Xcode's
+    Multiplatform template), with `#if os(iOS)` branches where the app uses
+    iOS-only APIs.
+*   **Pros**: a real Mac app; the integration tests could run natively.
+*   **Cons**: four files use iOS-only APIs (`AVAudioSession` in
+    `AudioInput`, `DebugOverlay` and `CaptureExporter`; `UIKit` in
+    `CaptureExporter` and `TunerModel`), so the Mac needs a second audio
+    path, a different share sheet and a sandbox audio-input entitlement.
+    That second path is only checked by hand, and Mac pitch readings are
+    not evidence anyway (NG9).
+*   **Reason for Rejection**: Rejected by author in milestone 3: running
+    the iOS app on the Mac ("Designed for iPhone/iPad", Apple silicon)
+    gives a Mac build with no code changes.
+
+#### Alternative 33: Mac Catalyst
+
+*   **Mechanism**: the iOS target with the Mac Catalyst destination.
+*   **Pros**: UIKit and `AVAudioSession` mostly work, so few code changes.
+*   **Cons**: still needs guards (idle timer, the Settings link) and its own
+    build settings; the UI is iPad-like anyway.
+*   **Reason for Rejection**: Rejected by author in milestone 3, for the
+    same reason as Alternative 32.
+
+#### Alternative 34: Committing the Xcode project
+
+*   **Mechanism**: commit `App/FreeAsInGuitar.xcodeproj` (without
+    `xcuserdata/`), either as Xcode writes it, with the author's
+    `DEVELOPMENT_TEAM`, or with the team moved to a git-ignored
+    `Signing.local.xcconfig` included from a committed `Signing.xcconfig`.
+*   **Pros**: a clone or fork builds without repeating entry 41; the agent
+    can read and check the settings with `git pull`; later project changes
+    (such as the UI test target in milestone 5) are recorded in git.
+*   **Cons**: as written by Xcode, the public repository carries the
+    author's team ID, and a fork must edit a tracked file to sign. The
+    xcconfig variant avoids both but needs extra setup in Xcode.
+*   **Reason for Rejection**: Rejected by author in milestone 3: nothing
+    from the author's Apple account goes into the public repository.
+    Repeating entry 41 per clone is accepted.
+
+#### Alternative 35: Committing debug captures
+
+*   **Mechanism**: save captures in `debug-captures/` and push them; the
+    agent reads them after `git pull`. Entry 73 as first written.
+*   **Pros**: one channel (git) for everything; captures are kept with the
+    commit they were made on.
+*   **Cons**: the repository is public, and a capture is 5 s of the
+    phone's microphone: anything said or heard in the room is published.
+    WAVs also grow the history permanently.
+*   **Reason for Rejection**: Rejected by author in milestone 3: captures
+    stay on the Mac (git-ignored) and go to the VM by `gcloud compute scp`,
+    like `mac-check.log`.
+
+#### Alternative 36: Keeping both difference methods
+
+*   **Mechanism**: keep `DifferenceMethod` with `fft` and `direct` (the
+    `SIMD8` direct sum) in `TunerCore`, selectable from the overlay.
+*   **Pros**: the direct sum is exact in Float and simple to read; a
+    second implementation to compare against on the phone.
+*   **Cons**: about 3 times the work (Mac: 0.169 s against 0.060 s per
+    10 s of audio), a second unsafe-pointer loop, an overlay control and
+    a test that exist only for the comparison.
+*   **Reason for Rejection**: Rejected by author at the end of milestone
+    3: both passed the speed check on the iPhone with no visible
+    difference, so only the FFT is kept. `YINTests` still checks it
+    against a Double direct sum.
+
 ## Risks & Mitigations
 
 | Risk | Impact | Mitigation | Milestone |
@@ -1478,17 +1555,22 @@ only file the app parses is its own provisioning profile.
             it unspecialised. It now takes an `ArraySlice<Float>`. Hot
             helpers called from another file in `TunerCore` must not be
             generic.
-        *   The difference function can now also be computed through the
+        *   The difference function is now computed through the
             autocorrelation with an FFT (entry 81). Measured back to back
             with `tuner-trace --bench`: FFT 0.22 s, direct 0.73 s per 10 s
             of audio (3.3 times). The performance test with the FFT took
             0.34–0.51 s across repeated runs in Release and Debug.
-        *   Both methods stay in `TunerCore` (`DifferenceMethod`), and the
-            FFT is the default. A test checks that they give the same
-            readings. The VM is not the target: the author compares both
-            on the Mac (`tuner-trace --bench`) and on the iPhone (the
-            overlay's method switch, during the milestone 3 speed check),
-            then decides whether to keep both, or only one.
+            On the Mac (milestone 3, Apple silicon): FFT 0.060 s, direct
+            0.169 s per 10 s of audio (2.8 times; 0.6 % and 1.7 % of real
+            time).
+        *   Both methods were kept through milestone 3 and compared on
+            the Mac (`tuner-trace --bench`) and on the iPhone (an overlay
+            switch, during the speed check). On the iPhone both passed,
+            with 0 dropped chunks and a steady 100 ms chunk interval, and
+            the author saw no difference between them. Decided by the
+            author at the end of milestone 3: only the FFT is kept
+            (Alternative 36). The direct sum survives only as the test
+            reference in `YINTests`.
     *   Budgets:
         *   on Linux, the performance test processes 10 s of audio in under
             1 s in a release build. `scripts/test.sh --full` runs it on its
@@ -1501,8 +1583,10 @@ only file the app parses is its own provisioning profile.
         the phone as a Debug build, because the overlay and capture exist
         only there. So `Package.swift` requests optimisation for
         `TunerCore` in every configuration, and only the app layer is
-        unoptimised in Debug. Milestone 3 confirms that Xcode applies this
-        setting for the local package; if it doesn't, the fallback is a
+        unoptimised in Debug. Milestone 3 confirmed that Xcode applies this
+        setting for the local package (2026-12-07, Xcode 27.2:
+        `scripts/check-core-optimised.sh` found `-Onone -O` on `TunerCore`'s
+        compile command, so `-O` wins). Had it not, the fallback is a
         custom `DEVTOOLS` flag that keeps the tools in Release builds
         (Alternative 30).
 *   **Battery:** the engine stops in the background and during interruptions.
@@ -1547,6 +1631,16 @@ only file the app parses is its own provisioning profile.
     *   labelled real plucks, checked for string and display state;
     *   an `aubiopitch` cross-check on both, through committed reference
         files (Alternative 24).
+*   **Notes above 400 Hz:** the pitch search stops at `maxHz` (400 Hz),
+    which covers the open strings and the match limits. A higher note reads
+    an octave low. Found on the phone in milestone 3: A4 (high E, 5th fret,
+    440 Hz) read as 220 Hz. The 12th fret on A reads 220 Hz, which is
+    right (A3). This doesn't affect tuning open strings or the G1 unison
+    checks (the highest is E4, 330 Hz). Reading higher fretted notes, for
+    example to check intonation at the 12th fret, would need it.
+    Options:
+    *   raise `maxHz`, then recheck the subharmonic check and the lag range;
+    *   or show "out of range" instead of a wrong reading.
 *   **Other tunings:** the tuning is a data list, but each new tuning needs
     its gap table and match limit re-derived (drop D has a 700-cent gap at
     the bottom), plus a picker.
@@ -1565,7 +1659,7 @@ plan gives signatures and pseudocode, not full implementations.
 |---|---|---|---|
 | 1 | Toolchain and skeleton | `scripts/test.sh` passes on Linux with Swift 6.4.2; hooks installed | 1–9, 13, 19, 20, 22, 26–28, 37, 39, 40, 62–65, 76–79; 24 and 25 as stubs |
 | 2 | Core on synthetic signals | Fast and full tiers pass on Linux: suites G3, G4, G5, lock, scenarios, pure functions | 10–17, 21, 23–25 (full), 29–36, 38, 74, 75, 80, 81. Entries 31–34 (suites G3, G4, G5 and lock) may be committed early with `.disabled("until the detector exists")` once entries 10–12 compile; they are enabled before this milestone ends |
-| 3 | First iPhone build | `mac-check.sh` passes, including Simulator integration tests; the minimal screen (see entry 48) shows Hz, cents and the nearest string with overlay and capture on the phone; the speed check in entry 59 passes | 41–47, 48 (minimal), 52–54, 56 (only the `stream-test` clip), 57, 59, 66–73 |
+| 3 | First iPhone build | `mac-check.sh` passes, including Simulator integration tests; before the first install, the app runs on the Mac and in the Simulator with the microphone (Stage 2, step 3); the minimal screen (see entry 48) shows Hz, cents and the nearest string with overlay and capture on the phone; the speed check in entry 59 passes | 41–47, 48 (minimal), 52–54, 56 (only the `stream-test` clip), 57, 59, 66–73 |
 | 4 | Detector on the phone | G2 test tones read on the phone with the overlay; detector constants retuned; full tier still passes | changes to 9, 11 and 12 only |
 | 5 | Interaction | The real screen; both modes, all display states, expiry countdown, VoiceOver; `mac-check.sh --ui` passes; display constants retuned | 48 (full), 49–51, 55, 56 (the UI-test clips), 58 |
 | 6 | Acceptance | G2 on the iPhone, then G1 over 7 days | 59 (results recorded) |
@@ -1587,10 +1681,10 @@ one before it has passed.
  pre-commit hook                    · swift test (Darwin path)        device checklist
  git push                           · xcodebuild for iOS              play / capture / read overlay
                                   Xcode Previews: all states
-                                  optional: run on Mac or Simulator
-                                    for flow only (no readings)
+                                  run on Mac or Simulator for flow
+                                    (required before 1st install)
         ▲                                     │                                    │
-        └──────── mac-check.log, captures, notes go back by git push / paste ──────┘
+        └─ mac-check.log, captures: gcloud compute scp; notes: chat; git push ─────┘
 ```
 
 **Stage 1, Linux (agent):**
@@ -1617,19 +1711,29 @@ one before it has passed.
     *   with `--ui`, also the UI tests, which run the CUJs on screen with the
         file source.
 
-    It writes the results to `mac-check.log` at the repository root. The
-    file is committed and pushed, so the agent can read it with `git pull`.
-    Alternatively, paste its last 50 lines into the chat.
+    With `--clean`, both `xcodebuild` steps build into a new, temporary
+    folder, so nothing from an earlier build is reused (see entry 68).
+
+    It writes the results to `debug-captures/mac-check.log` (at the
+    repository root until milestone 3). The repository is public, so the
+    log is not committed (the folder is git-ignored): the author copies it to the VM with `gcloud compute
+    scp` into `~/from-mac/`, or pastes its last 50 lines into the chat.
 2.  From milestone 5: open Xcode and look through the `#Preview`s in
     `TunerView.swift`. There is one preview per display state in both
     modes.
-3.  Optional: run the app on the Mac (My Mac, "Designed for iPad") or in the
-    iOS Simulator. This checks the flow:
-    *   the permission prompt;
-    *   the broken-string button;
-    *   swipes and taps in manual mode;
-    *   swiping left on high E returning to auto mode;
-    *   the denied-permission screen.
+3.  Run the app on the Mac (My Mac, "Designed for iPhone") and in the iOS
+    Simulator. This is required in milestone 3 before the first install
+    (added in milestone 3 at the author's request: problems found here cost
+    less than on the phone), and optional after that. It checks the flow:
+    *   the app launches and the minimal screen appears;
+    *   the permission prompt, then readings that change when a string is
+        played near the Mac's microphone;
+    *   the debug overlay updates, and "Capture" opens the share sheet;
+    *   from milestone 5:
+        *   the broken-string button;
+        *   swipes and taps in manual mode;
+        *   swiping left on high E returning to auto mode;
+        *   the denied-permission screen.
 
     Pitch readings on the Mac are ignored. Its microphone and audio path
     aren't the phone's.
@@ -1645,7 +1749,8 @@ repeats. Nothing goes to the phone until `mac-check.sh` passes.
     debug overlay to read values on screen.
 3.  Send observations back as notes in the chat. If something looks wrong,
     use the Capture button and AirDrop the files to the Mac, save them in
-    `debug-captures/`, then push. The agent replays them with
+    `debug-captures/` (git-ignored), then copy them to the VM with
+    `gcloud compute scp` into `~/from-mac/`. The agent replays them with
     `tuner-trace`.
 
 The app makes no network connections.
@@ -1702,8 +1807,11 @@ Entries are numbered for stable references, not in file order. Entries
 ##### 3. `.gitignore` (Create)
 
 *   **Proposed Changes**: `.build/`, `.swiftpm/`, `*.xcuserstate`,
-    `xcuserdata/`, `DerivedData/`, `.DS_Store`. Debug captures are not
-    ignored: they go in `debug-captures/` and are committed (entry 73).
+    `xcuserdata/`, `DerivedData/`, `.DS_Store`. Added in milestone 3:
+    `/mac-check.log` (the log's old location),
+    `App/FreeAsInGuitar.xcodeproj/` (Alternative 34), and
+    `debug-captures/*` except its `README.md` (Alternative 35; it also
+    holds `mac-check.log`).
 *   **Why**: keeps build output and per-user Xcode state out of git.
 
 ##### 4. `LICENSE` (Create)
@@ -1810,10 +1918,9 @@ Rule for every file in this target: no `import` statements, except in
     `[Float]`. Lag bounds: `minLag = Int((sampleRate / maxHz)
     .rounded(.down))` and `maxLag = Int((sampleRate / minHz)
     .rounded(.up))`.
-    *   `difference(window, maxLag, method) -> [Float]`, step 2 of the
+    *   `difference(window, maxLag) -> [Float]`, step 2 of the
         paper. It calls `DifferenceFunction` (entry 81), which computes the
-        values through an FFT (the default) or with `directDifference`, the
-        direct sum. `analyze` has a variant that takes a
+        values through an FFT. `analyze` has a variant that takes a
         `DifferenceFunction` to reuse, which the detector holds so it
         allocates nothing per hop. Its correctness is tested in `YINTests`
         against the direct sum; its speed by the performance test.
@@ -2179,8 +2286,9 @@ Rule for every file in this target: no `import` statements, except in
         pluckID, lag, subharmonic multiple k, and RMS. At the end it prints
         the final `Display`.
     *   `tuner-trace --bench` (added in milestone 2) times the detector
-        with each `DifferenceMethod` on 10 s of a `phoneLike` low E, 5 runs
-        each, and prints the median and the fastest.
+        on 10 s of a `phoneLike` low E, 5 runs, and prints the median and
+        the fastest. Until the end of milestone 3 it timed both difference
+        methods.
     *   `tuner-trace --level <Hz> <file.wav>`. It measures the level of each
         of the first three harmonics of `<Hz>` with a single-frequency
         (Goertzel) filter over the whole file. The noise floor is the median
@@ -2530,7 +2638,7 @@ calls `swift` first sources `scripts/swift-env.sh` (entry 76) and calls
 
 ##### 68. `scripts/mac-check.sh` (Create)
 
-*   **Proposed Changes**: `mac-check.sh [--ui]`, for the Mac only:
+*   **Proposed Changes**: `mac-check.sh [--ui] [--clean]`, for the Mac only:
     1.  Runs `scripts/check-core-imports.sh` and `scripts/test.sh` (the
         fast tier, through the Darwin math path).
     2.  Runs `xcodebuild build -project App/FreeAsInGuitar.xcodeproj
@@ -2538,26 +2646,46 @@ calls `swift` first sources `scripts/swift-env.sh` (entry 76) and calls
         CODE_SIGNING_ALLOWED=NO -quiet`. This only compiles. Signing is
         turned off so it doesn't depend on the free account's certificate.
     3.  Picks a Simulator from `xcrun simctl list -j devices available`,
-        parsed with `/usr/bin/jq`: an iPhone on the highest iOS runtime. If
-        no iOS runtime is installed, it stops and says to install one in
-        Xcode → Settings → Components. It runs `xcodebuild test`
+        parsed with `/usr/bin/jq`: an iPhone on the highest iOS runtime.
+        Runtime keys can carry a device suffix (`…iOS-27-2-iPhone19-4`);
+        at the same version the plain runtime is preferred. If no iPhone
+        Simulator is found, it stops and says to check Xcode → Settings →
+        Components; if the list can't be read, it prints the `jq` error. It runs `xcodebuild test`
         with `-destination id=<udid>` and
         `-only-testing:FreeAsInGuitarTests` (the integration tests). With
         `--ui`, it also runs `-only-testing:FreeAsInGuitarUITests`.
-    4.  Writes `mac-check.log`. The log starts with a header giving the
+    4.  Writes `debug-captures/mac-check.log`. The log starts with a header giving the
         date, the git commit, `xcodebuild -version`, `swift --version` and
         the Simulator used. Then come the test summary and the errors and
         warnings (filtered with `grep -E "error:|warning:|failed"`), and
         the last 500 lines of the full output. The full output stays in a
-        temporary file and is not committed.
+        temporary file and is not committed. The repository is public, so
+        the log is redacted before it is written: paths inside the
+        repository become relative (`./App/...`), keeping file and line
+        numbers in errors, and any line that still contains a home or temp
+        folder path, the macOS username, a signing identity, a team ID or
+        an email address is removed. The log ends with the number of lines
+        removed.
     5.  Exits non-zero if any step failed.
-    6.  Prints a reminder to commit and push the log.
+    6.  Prints a reminder to copy the log to the VM.
+    7.  With `--clean`, steps 2 and 3 pass `-derivedDataPath` with a new
+        temporary folder, removed on exit, and the log header says
+        `clean build: yes`. Xcode's own build folder is untouched. Added in
+        milestone 3: after a `TunerCore` initialiser lost a parameter, the
+        iOS compile passed but the Simulator test build linked an old
+        `AnalysisActor.o` that still called the removed initialiser
+        ("Undefined symbols"). Xcode's incremental build hadn't recompiled
+        the app file after the local package changed. When the link fails
+        on a missing symbol without `--clean`, the script suggests
+        `--clean` and Product → Clean Build Folder (⇧⌘K) before the next
+        run on the phone.
 *   **Why**: `mac-check.sh` is how Mac compile results get back to the
     agent, which can't compile the iOS layer.
 
 #### iOS app (`App/`)
 
-The author creates the project once on the Mac. After that, the agent writes
+The author creates the project on the Mac (entry 41). It is not committed
+(Alternative 34), so each clone repeats entry 41. After that, the agent writes
 Swift files into `App/FreeAsInGuitar/`. That folder is a folder-synchronized
 group, so new files need no project-file edits.
 
@@ -2580,7 +2708,12 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
 
 ##### 41. `App/FreeAsInGuitar.xcodeproj` (Create, author, on the Mac)
 
-*   **Proposed Changes**: in Xcode 27.2:
+*   **Proposed Changes**: git-ignored (changed in milestone 3, Alternative
+    34): the project holds the author's signing team ID and the repository
+    is public. Every clone, and every fork, creates it with these steps.
+    When the project's settings matter, the author copies
+    `project.xcproj` to the VM (`~/from-mac/`) so the agent can check
+    them. In Xcode 27.2:
     1.  File → New → Project → iOS App, with:
         *   Product Name `FreeAsInGuitar`;
         *   Interface SwiftUI, Language Swift;
@@ -2589,12 +2722,26 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
             app and a UI test target `FreeAsInGuitarUITests`;
         *   Storage "None".
 
-        Save it into the repository root, with "Create Git repository"
-        unchecked. Close Xcode. In Finder, rename the generated
-        `FreeAsInGuitar/` folder (the one holding the `.xcodeproj`) to
-        `App/`, before the first commit. Reopen
-        `App/FreeAsInGuitar.xcodeproj`.
-    2.  Set the deployment target to iOS 17.0.
+        In Xcode 27.2, File → New → App makes an untitled project without
+        these options. Instead, open the welcome window (Window → Welcome
+        to Xcode), choose **Choose Template** at the bottom of the list,
+        then the **iOS** tab (not Multiplatform) → App.
+
+        Changed in milestone 3: `App/` already holds the agent's Swift
+        files when the project is created, so save the new project
+        **outside** the repository, with "Create Git repository"
+        unchecked. Close Xcode, then move `FreeAsInGuitar.xcodeproj` to
+        `App/` and the template's `Assets.xcassets` to
+        `App/FreeAsInGuitar/`. Leave the template's Swift files behind
+        (the repository has their replacements; see entries 70 and 71).
+        Open `App/FreeAsInGuitar.xcodeproj`. `docs/device-checklist.md`
+        has the steps.
+    2.  Set the deployment target to iOS 17 (choose 17 in the menu; Xcode
+        fills in a minor version, 17.6 with Xcode 27.2, and that is fine:
+        any iOS 17.x matches `Package.swift`'s `.iOS(.v17)`). Under
+        General → Supported Destinations, keep iPhone and the Mac
+        destination ("Mac (Designed for iPhone)" or "(Designed for
+        iPad)"), and remove any others (Alternative 32).
     3.  Set the bundle identifier to
         `io.github.dradamroe.elephant-goldfish-guitar-tuner.dev` and the
         display name to `FreeAsInGuitar`.
@@ -2687,7 +2834,11 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
         waitForEffects() async` awaits and clears them. Tests call it after
         each `send`, so resets happen at a known point between chunks.
     *   `receive(_ d: Delivered)` sends `.reading(d.reading, epoch:
-        d.epoch)`. In debug builds it also keeps `d` for the overlay.
+        d.epoch)`. In debug builds it also keeps `d` for the overlay. It
+        keeps `lastHz`, the last pitched reading's frequency, for the
+        minimal screen (added in milestone 3).
+    *   `captureSnapshot() async` passes `AnalysisActor`'s snapshot on to
+        `CaptureExporter` (added in milestone 3).
     *   Sets `UIApplication.shared.isIdleTimerDisabled` to match
         `state.listening == .listening`.
 *   **Why**: the only bridge between the UI and the core state. It has no
@@ -2787,8 +2938,10 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
     *   `messages` buffers `.bufferingNewest(analysisQueueDepth)` at
         real-time pace, like the microphone, and `.unbounded` at
         `.asFastAsPossible`, so a slow consumer loses nothing.
-    *   `start()` launches a task that reads each file with `AVAudioFile`,
-        converts it to mono float32, and yields 1024-sample `.chunk`
+    *   `start()` launches a task that reads each file with `AVAudioFile`
+        (in a loop until the end of the file: in the Simulator, one read of
+        the whole length came back 768 frames short), converts it to mono
+        float32, and yields 1024-sample `.chunk`
         messages in order, numbered by `seq`, with `hostTime =
         mach_absolute_time()` at the moment each chunk is yielded. At
         real-time pace it sleeps for each chunk's duration. After `stop()`,
@@ -2801,7 +2954,10 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
         dropped.
     *   `requestPermission()` returns `true`.
     *   `stop()` cancels the task.
-    *   `finished: AsyncStream<Void>` signals the end, for tests.
+    *   `finished: AsyncStream<Void>` signals the end, for tests. After the
+        last file, `messages` ends too, so a consumer's `for await` always
+        finishes (changed in milestone 3: before, a test that expected more
+        chunks than arrived waited forever).
 *   **Why**: drives the stream test and the UI tests through the real
     pipeline.
 
@@ -2841,6 +2997,8 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
         and can arrive out of order; without this check, an old epoch
         arriving last would make every later reading stale.
     *   `captureSnapshot() -> ([Float], Double)`.
+    *   For tests: `currentEpoch`, `currentPluckID` and
+        `currentDroppedChunks` (added in milestone 3).
 *   **Why**: a dedicated actor (Alternatives 18 and 19 rejected), with
     `AsyncStream` for in-order processing.
 
@@ -2856,10 +3014,15 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
     **Milestone 3 (minimal screen):** `TunerView` is a `VStack` of plain
     `Text`: the nearest string's name, Hz to 0.1, cents to 1, the `Display`
     case's name, and the listening state with its "Open Settings" or
-    resume tap. It has the `DebugOverlay` and the `debugNextAudio` button,
-    but no `StringRow`, `Readout`, `ExpiryLabel`, broken-string button,
-    gestures or previews. Milestone 5 replaces it with the full screen
-    below.
+    resume tap. It has no `StringRow`, `Readout`, `ExpiryLabel`,
+    broken-string button, gestures or previews. Milestone 5 replaces it
+    with the full screen below.
+
+    As built in milestone 3: `TunerView` also takes `lastHz: Double?`
+    (the last pitched reading's frequency, which `TunerState` doesn't
+    hold), and `TunerScreen` adds the `DebugOverlay` and the
+    `debugNextAudio` button. Both need the model, and `TunerView` never
+    touches it.
 
     **Milestone 5 (full screen):** layout from top to bottom:
     1.  `StringRow`.
@@ -2968,6 +3131,9 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
         *   the `BuildInfo.tag`;
         *   the measured chunk interval.
     *   A "Capture" button calls `CaptureExporter`.
+    *   During milestone 3 a "Method" button switched between the `fft`
+        and `direct` difference methods for the speed check. It was
+        removed with the direct method (Alternative 36).
 *   **Why**: milestone 3 debugging and Q1.
 
 ##### 53. `App/FreeAsInGuitar/CaptureExporter.swift` (Create, `#if DEBUG`)
@@ -2983,7 +3149,8 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
     4.  Presents a `UIActivityViewController` with both files.
 *   **Why**: gets an odd case from the phone to the VM, where `tuner-trace`
     can replay it. The author saves both files into `debug-captures/` on
-    the Mac and pushes them.
+    the Mac (git-ignored) and copies them to the VM's `~/from-mac/` with
+    `gcloud compute scp`.
 
 ##### 54. `App/FreeAsInGuitar/BuildInfo.swift` (Create; rewritten by `tag-device-build.sh`)
 
@@ -3003,8 +3170,10 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
 
 ##### 56. `App/FreeAsInGuitarTestAudio/` (Create, generated)
 
-*   **Proposed Changes**: the float32 WAVs in the clip table of entry 24,
-    written by `scripts/make-test-audio.sh`. They are committed, never
+*   **Proposed Changes**: the float32 WAVs in the clip table of entry
+    24, written by `scripts/make-test-audio.sh`. Milestone 3 needs only
+    `stream-test`, but the script writes all six (5.86 MB), so all are
+    committed then. They are committed, never
     edited by hand, and excluded from Release builds.
 *   **Why**: the UI tests launch the app, which can only read audio from
     its bundle, and the stream test plays a real file. The other
@@ -3035,7 +3204,9 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
     Extra tests:
     *   a `FileAudioSource` at `.asFastAsPossible`, playing the bundled
         `stream-test.wav`, with a deliberately slow consumer, delivers
-        every chunk in order;
+        every chunk in order. It reads until the stream ends and reports
+        how many chunks arrived. The suite has a one-minute time limit, so
+        a hang becomes a failure;
     *   skipping a sequence number in `FileAudioSource` resets the detector
         and raises `droppedChunks` by one, and `pluckID` keeps increasing;
     *   a reading delivered after `reset(epoch:)` carries the new epoch;
@@ -3079,24 +3250,30 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
 *   **Proposed Changes**:
     *   **Mac stage (each change):**
         *   `scripts/mac-check.sh` passes (package tests, iOS compile,
-            Simulator integration tests), with the log committed and pushed;
+            Simulator integration tests), with the log copied to the VM;
         *   from milestone 5 onward, before each tagged install:
             `scripts/mac-check.sh --ui` passes;
         *   on the first run, the log has no duplicate-symbol warnings
             (TunerCore is linked by both the app and the test target);
         *   from milestone 5, every `#Preview` renders;
-        *   optional: run on the Mac or in the Simulator to check the flow,
-            following the steps in "Linux → Mac → iPhone workflow".
+        *   milestone 3, before the first install (added in milestone 3):
+            run on the Mac and in the Simulator to check the flow, following
+            Stage 2 step 3 of "Linux → Mac → iPhone workflow"; optional
+            after that.
     *   **First install:** Developer Mode on (which reboots), trust the
         developer certificate, wireless debugging on, the free account
         limits. Installing and trusting the build may need Wi-Fi. Check that the phone still runs iOS 27.2.1 and the Mac
         Xcode 27.2 (see "Linux → Mac → iPhone workflow"); if either has
         changed, check that Xcode supports the phone's iOS first.
-    *   **Milestone 3, speed check, once:** in the Debug build on the
+    *   **Milestone 3, speed check** (run once per difference method
+        while both existed, see entry 81): in the Debug build on the
         phone, let one string ring for 30 s. Pass if:
         *   the overlay's dropped chunks stay at 0;
         *   the chunk interval stays within ±10 % of its median;
-        *   the Xcode build log shows `-O` on `TunerCore`'s compile line.
+        *   the Xcode build log shows `-O` on `TunerCore`'s compile line
+            (checked with `scripts/check-core-optimised.sh`, added in
+            milestone 3: it builds the Debug app into a temporary folder
+            and checks that `-O` is the last optimisation flag).
 
         This confirms `TunerCore` is optimised in Debug. If it fails,
         switch to Alternative 30.
@@ -3147,16 +3324,20 @@ added during milestone 1, and 80–81 during milestone 2.
 
 ##### 69. Xcode-generated project files (Create, by Xcode)
 
-*   **Proposed Changes**: written by Xcode in entry 41 and committed. The
-    agent never edits them.
-    *   `App/FreeAsInGuitar.xcodeproj/project.pbxproj`;
-    *   `App/FreeAsInGuitar.xcodeproj/project.xcworkspace/contents.xcworkspacedata`;
-    *   `App/FreeAsInGuitar.xcodeproj/xcshareddata/xcschemes/FreeAsInGuitar.xcscheme`
-        (the shared scheme from step 9);
-    *   `App/FreeAsInGuitar/Assets.xcassets/Contents.json`, with the
-        template's `AppIcon.appiconset/` and `AccentColor.colorset/`;
-    *   `Package.resolved`, if Xcode writes one (the package has no
-        dependencies, so it should be empty or absent).
+*   **Proposed Changes**: written by Xcode in entry 41. The agent never
+    edits them.
+    *   Git-ignored (Alternative 34), the whole of
+        `App/FreeAsInGuitar.xcodeproj/`:
+        *   `project.xcproj`: Xcode 27.2 writes new projects in this JSON
+            format instead of `project.pbxproj`. The author copies it to
+            the VM when the agent needs to check the settings of entry 41;
+        *   `project.xcworkspace/contents.xcworkspacedata`;
+        *   `xcshareddata/xcschemes/FreeAsInGuitar.xcscheme` (the shared
+            scheme from step 9);
+        *   `Package.resolved`, if Xcode writes one.
+    *   Committed: `App/FreeAsInGuitar/Assets.xcassets/Contents.json`, with
+        the template's `AppIcon.appiconset/` and `AccentColor.colorset/`.
+        Nothing in it is personal, and the app icon will live there.
 *   **Why**: listed so every file in the repository appears here.
 
 ##### 70. `App/FreeAsInGuitar/ContentView.swift` (Delete)
@@ -3169,10 +3350,14 @@ added during milestone 1, and 80–81 during milestone 2.
 *   **Why**: the template's placeholder tests, replaced by entries 57 and
     58.
 
-##### 72. `mac-check.log` (Create, generated)
+##### 72. `debug-captures/mac-check.log` (Create, generated)
 
-*   **Proposed Changes**: written by `scripts/mac-check.sh` on the Mac,
-    committed and pushed after each run.
+*   **Proposed Changes**: written by `scripts/mac-check.sh` on the Mac and
+    ignored by git (changed in milestone 3: the repository is public).
+    After each run the author copies it to the VM with `gcloud compute
+    scp` into `~/from-mac/`. Moved from the repository root into
+    `debug-captures/` in milestone 3, at the author's request, so
+    everything bound for the VM is in one folder.
 *   **Why**: the channel that brings Mac compile and test results back to
     the agent.
 
@@ -3180,10 +3365,13 @@ added during milestone 1, and 80–81 during milestone 2.
 
 *   **Proposed Changes**: a committed folder with a `README.md` of one
     line. Each capture is a WAV plus its JSON note, saved here by the
-    author and pushed. The folder stays under 50 MB in total, the brief's
-    cap on committed audio; older captures are deleted when it grows past
-    that.
-*   **Why**: `tuner-trace` on the VM reads captures from here.
+    author on the Mac. Changed in milestone 3: captures are git-ignored
+    (Alternative 35) and copied to the VM's `~/from-mac/` with `gcloud
+    compute scp`, so the brief's 50 MB cap on committed audio no longer
+    applies to them.
+    Since milestone 3 the folder also holds `mac-check.log` (entry 72).
+*   **Why**: one place on the Mac for everything bound for the VM;
+    `tuner-trace` on the VM reads captures from `~/from-mac/`.
 
 ##### 74. `Tests/TunerCoreTests/RingBufferTests.swift` (Create)
 
@@ -3280,16 +3468,16 @@ added during milestone 1, and 80–81 during milestone 2.
         direct sum. It keeps its buffers between calls.
     *   `Math.swift` gains `cosd` and `sind` for the twiddles.
 
-    The FFT's inner loop and the direct sum's `SIMD8` loop are the two
-    places in `TunerCore` that use unsafe buffer pointers.
-    `DifferenceMethod` (`fft`, the default, or `direct`) selects the
-    implementation; `Detector` takes it as an optional `init` argument.
-    The direct sum stays as `directDifference` in `YIN.swift`.
+    The FFT's inner loop is the one place in `TunerCore` that uses unsafe
+    buffer pointers. Until the end of milestone 3, `DifferenceMethod`
+    (`fft` or `direct`) selected between this and the direct sum
+    (`directDifference` in `YIN.swift`, with `SIMD8` loops). The author
+    then kept only the FFT (Alternative 36): the enum, the `Detector`
+    argument, `directDifference` and the overlay's switch were removed.
 *   **Why**: the direct sum missed the Linux budget of 10 s of audio in
     under 1 s once the VM's shared CPU was throttled (see Performance).
     The FFT version needs about a tenth of the arithmetic and is more
-    precise, since it works in Double. Both are kept until they have been
-    compared on the Mac and the iPhone.
+    precise, since it works in Double.
 
 ### Verification Plan
 

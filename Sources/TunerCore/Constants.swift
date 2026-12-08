@@ -27,8 +27,11 @@ public enum TunerConstants {
   public static let onsetLookbackSeconds: Double = 0.05
   /// No new pluck is detected within this many seconds of the last one.
   public static let onsetRefractorySeconds: Double = 0.1
-  /// Hop loudness below this, in dBFS, is silence.
-  public static let silenceDBFS: Double = -50
+  /// Hop loudness below this, in dBFS, is silence. -50 cut off a loud low E
+  /// after 1.5 s on the iPhone 15's microphone (peak -35 dBFS at 20 cm); the
+  /// first capture still read cleanly down to -67 dBFS. Unpitched noise above
+  /// this is still rejected by the YIN threshold.
+  public static let silenceDBFS: Double = -70
   /// Seconds after a pluck during which readings are rough.
   public static let settleSkipSeconds: Double = 0.25
   /// Frames needed in the settle window before a reading counts as settled.
