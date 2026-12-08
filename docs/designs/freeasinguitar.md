@@ -1701,6 +1701,9 @@ one before it has passed.
     *   with `--ui`, also the UI tests, which run the CUJs on screen with the
         file source.
 
+    With `--clean`, both `xcodebuild` steps build into a new, temporary
+    folder, so nothing from an earlier build is reused (see entry 68).
+
     It writes the results to `mac-check.log` at the repository root. The
     repository is public, so the log is not committed (it is in
     `.gitignore`): the author copies it to the VM with `gcloud compute
@@ -2623,7 +2626,7 @@ calls `swift` first sources `scripts/swift-env.sh` (entry 76) and calls
 
 ##### 68. `scripts/mac-check.sh` (Create)
 
-*   **Proposed Changes**: `mac-check.sh [--ui]`, for the Mac only:
+*   **Proposed Changes**: `mac-check.sh [--ui] [--clean]`, for the Mac only:
     1.  Runs `scripts/check-core-imports.sh` and `scripts/test.sh` (the
         fast tier, through the Darwin math path).
     2.  Runs `xcodebuild build -project App/FreeAsInGuitar.xcodeproj
@@ -2652,7 +2655,18 @@ calls `swift` first sources `scripts/swift-env.sh` (entry 76) and calls
         an email address is removed. The log ends with the number of lines
         removed.
     5.  Exits non-zero if any step failed.
-    6.  Prints a reminder to commit and push the log.
+    6.  Prints a reminder to copy the log to the VM.
+    7.  With `--clean`, steps 2 and 3 pass `-derivedDataPath` with a new
+        temporary folder, removed on exit, and the log header says
+        `clean build: yes`. Xcode's own build folder is untouched. Added in
+        milestone 3: after a `TunerCore` initialiser lost a parameter, the
+        iOS compile passed but the Simulator test build linked an old
+        `AnalysisActor.o` that still called the removed initialiser
+        ("Undefined symbols"). Xcode's incremental build hadn't recompiled
+        the app file after the local package changed. When the link fails
+        on a missing symbol without `--clean`, the script suggests
+        `--clean` and Product → Clean Build Folder (⇧⌘K) before the next
+        run on the phone.
 *   **Why**: `mac-check.sh` is how Mac compile results get back to the
     agent, which can't compile the iOS layer.
 

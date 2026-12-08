@@ -54,6 +54,12 @@ already exists, because the agent has written the Swift files into it.
       scp` (see step 5 above).
 - [ ] From milestone 5, before each tagged install: `scripts/mac-check.sh
       --ui` passes.
+- [ ] If the Simulator tests fail to link with "Undefined symbols" naming
+      a function the source no longer has (seen in milestone 3 after a
+      `TunerCore` signature changed), the build reused old files. Run
+      `scripts/mac-check.sh --clean`, which builds into a new, temporary
+      folder. Before the next run on the phone, also clean Xcode's own build
+      folder: Product → Clean Build Folder (⇧⌘K).
 - [ ] First run only: the log has no duplicate-symbol warnings (`TunerCore`
       is linked by both the app and the test target). If it has, see entry
       41 step 6.

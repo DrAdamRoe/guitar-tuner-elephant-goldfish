@@ -3,17 +3,23 @@
 # Darwin path, compiles the iOS app, runs the Simulator integration tests
 # (and with --ui the UI tests), and writes mac-check.log for the agent. The
 # log is git-ignored: copy it to the VM with `gcloud compute scp`.
-#   scripts/mac-check.sh [--ui]
+# --clean builds into a new, temporary build folder instead of Xcode's own,
+# so nothing from an earlier build is reused. Use it when a link error
+# names a function that no longer exists in the source (a stale build).
+#   scripts/mac-check.sh [--ui] [--clean]
 set -uo pipefail
 cd "$(dirname "$0")/.."
 source scripts/swift-env.sh
 
 ui=0
-case "${1:-}" in
-  "") ;;
-  --ui) ui=1 ;;
-  *) echo "usage: scripts/mac-check.sh [--ui]" >&2; exit 2 ;;
-esac
+clean=0
+for arg in "$@"; do
+  case "$arg" in
+    --ui) ui=1 ;;
+    --clean) clean=1 ;;
+    *) echo "usage: scripts/mac-check.sh [--ui] [--clean]" >&2; exit 2 ;;
+  esac
+done
 
 if [ "$(uname -s)" != "Darwin" ]; then
   echo "mac-check.sh runs on the Mac only." >&2
@@ -21,6 +27,15 @@ if [ "$(uname -s)" != "Darwin" ]; then
 fi
 
 full=$(mktemp -t mac-check)
+# With --clean, both xcodebuild steps share one new build folder, removed on
+# exit. Xcode's own build folder is untouched.
+dd_args=()
+if [ "$clean" = 1 ]; then
+  dd=$(mktemp -d -t mac-check-build)
+  trap 'rm -rf "$dd"' EXIT
+  dd_args=(-derivedDataPath "$dd")
+  echo "Clean build: a new build folder, so this takes a few minutes longer."
+fi
 status=0
 step() {
   local name="$1"; shift
@@ -37,7 +52,7 @@ project=App/FreeAsInGuitar.xcodeproj
 step "core import check" scripts/check-core-imports.sh
 step "package tests (fast tier)" scripts/test.sh
 step "iOS compile" xcodebuild build -project "$project" -scheme FreeAsInGuitar \
-  -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet
+  -destination 'generic/platform=iOS' ${dd_args[@]+"${dd_args[@]}"} CODE_SIGNING_ALLOWED=NO -quiet
 
 # An iPhone Simulator on the highest installed iOS runtime. Runtime keys look
 # like "...SimRuntime.iOS-27-2", or with a device suffix such as
@@ -71,7 +86,7 @@ else
   only=(-only-testing:FreeAsInGuitarTests)
   [ "$ui" = 1 ] && only+=(-only-testing:FreeAsInGuitarUITests)
   step "Simulator tests ($sim_desc)" xcodebuild test -project "$project" \
-    -scheme FreeAsInGuitar -destination "id=$udid" "${only[@]}"
+    -scheme FreeAsInGuitar -destination "id=$udid" ${dd_args[@]+"${dd_args[@]}"} "${only[@]}"
 fi
 
 # The log is committed to a public repository, so nothing personal goes in:
@@ -104,6 +119,7 @@ redact() {
   echo "swift: $("$SWIFT" --version 2>&1 | head -1)"
   echo "simulator: $sim_desc"
   echo "ui tests: $([ "$ui" = 1 ] && echo yes || echo no)"
+  echo "clean build: $([ "$clean" = 1 ] && echo yes || echo no)"
   echo "result: $([ "$status" = 0 ] && echo PASSED || echo FAILED)"
   echo
   echo "## Steps"
@@ -118,6 +134,11 @@ redact() {
 
 echo
 echo "Wrote mac-check.log ($([ "$status" = 0 ] && echo passed || echo FAILED))."
+if [ "$status" != 0 ] && [ "$clean" = 0 ] && grep -q "Undefined symbol" "$full"; then
+  echo "The link failed on a missing symbol. If the source no longer uses it, the"
+  echo "build reused old files: run scripts/mac-check.sh --clean, and in Xcode use"
+  echo "Product → Clean Build Folder (⇧⌘K) before running on the phone."
+fi
 cat <<'EOF'
 Copy it (and, if the agent asked, the project file) to the VM:
   gcloud compute scp mac-check.log App/FreeAsInGuitar.xcodeproj/project.xcproj \
