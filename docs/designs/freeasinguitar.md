@@ -2736,8 +2736,10 @@ each test method, because `XCTestCase`'s setup methods are nonisolated.
         (the repository has their replacements; see entries 70 and 71).
         Open `App/FreeAsInGuitar.xcodeproj`. `docs/device-checklist.md`
         has the steps.
-    2.  Set the deployment target to iOS 17.0. Under General → Supported
-        Destinations, keep iPhone and the Mac destination ("Mac (Designed
+    2.  Set the deployment target to iOS 17 (choose 17 in the menu; Xcode
+        fills in a minor version, 17.6 with Xcode 27.2, and that is fine:
+        any iOS 17.x matches `Package.swift`'s `.iOS(.v17)`). Under
+        General → Supported Destinations, keep iPhone and the Mac destination ("Mac (Designed
         for iPhone)" or "(Designed for iPad)"), and remove any others
         (Alternative 32).
     3.  Set the bundle identifier to
