@@ -1631,6 +1631,16 @@ only file the app parses is its own provisioning profile.
     *   labelled real plucks, checked for string and display state;
     *   an `aubiopitch` cross-check on both, through committed reference
         files (Alternative 24).
+*   **Notes above 400 Hz:** the pitch search stops at `maxHz` (400 Hz),
+    which covers the open strings and the match limits. A higher note reads
+    an octave low. Found on the phone in milestone 3: A4 (high E, 5th fret,
+    440 Hz) read as 220 Hz. The 12th fret on A reads 220 Hz, which is
+    right (A3). This doesn't affect tuning open strings or the G1 unison
+    checks (the highest is E4, 330 Hz). Reading higher fretted notes, for
+    example to check intonation at the 12th fret, would need it.
+    Options:
+    *   raise `maxHz`, then recheck the subharmonic check and the lag range;
+    *   or show "out of range" instead of a wrong reading.
 *   **Other tunings:** the tuning is a data list, but each new tuning needs
     its gap table and match limit re-derived (drop D has a 700-cent gap at
     the bottom), plus a picker.
