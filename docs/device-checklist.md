@@ -172,11 +172,12 @@ Run `scripts/tag-device-build.sh` first.
 
 ## G2 procedure (accuracy on known tones)
 
-1.  On the VM: `swift run -c release tuner-synth tones <outdir>`. Copy the
-    WAVs to the Mac.
+1.  On the Mac: `scripts/play-g2-tones.sh`. It writes the twelve tones
+    into `debug-captures/tones/` the first time, then plays them one at a
+    time, waiting for Return before each.
 2.  For each of the six targets, sine and pluck:
-    1.  Play it with `afplay` through the Mac's built-in speakers at 100 %
-        system volume, about 30 cm from the phone.
+    1.  Play it through the Mac's built-in speakers at 100 % system
+        volume, about 30 cm from the phone.
     2.  Before its trials, take a debug capture of it and run `tuner-trace
         --level <target Hz> <capture.wav>` on the VM. At least one of the
         first three harmonics must be 20 dB or more above the noise floor.
@@ -184,6 +185,12 @@ Run `scripts/tag-device-build.sh` first.
         is untested.
     3.  5 trials, recording the last settled reading of each.
 3.  Pass: every recorded reading shows the right string, within ±2 cents.
+
+In milestone 4 one capture per tone is enough: the agent replays each with
+`tuner-trace --level` (the 20 dB check) and `tuner-trace` (the readings),
+and retunes the detector constants from them. The 5 recorded trials per
+tone are milestone 6. Copy the captures with `gcloud compute scp
+debug-captures/capture-* <user>@<instance>:~/from-mac/ --zone <zone>`.
 
 ## G1 log
 

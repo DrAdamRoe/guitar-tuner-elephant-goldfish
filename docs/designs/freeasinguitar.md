@@ -1660,7 +1660,7 @@ plan gives signatures and pseudocode, not full implementations.
 | 1 | Toolchain and skeleton | `scripts/test.sh` passes on Linux with Swift 6.4.2; hooks installed | 1–9, 13, 19, 20, 22, 26–28, 37, 39, 40, 62–65, 76–79; 24 and 25 as stubs |
 | 2 | Core on synthetic signals | Fast and full tiers pass on Linux: suites G3, G4, G5, lock, scenarios, pure functions | 10–17, 21, 23–25 (full), 29–36, 38, 74, 75, 80, 81. Entries 31–34 (suites G3, G4, G5 and lock) may be committed early with `.disabled("until the detector exists")` once entries 10–12 compile; they are enabled before this milestone ends |
 | 3 | First iPhone build | `mac-check.sh` passes, including Simulator integration tests; before the first install, the app runs on the Mac and in the Simulator with the microphone (Stage 2, step 3); the minimal screen (see entry 48) shows Hz, cents and the nearest string with overlay and capture on the phone; the speed check in entry 59 passes | 41–47, 48 (minimal), 52–54, 56 (only the `stream-test` clip), 57, 59, 66–73 |
-| 4 | Detector on the phone | G2 test tones read on the phone with the overlay; detector constants retuned; full tier still passes | changes to 9, 11 and 12 only |
+| 4 | Detector on the phone | G2 test tones read on the phone with the overlay; detector constants retuned; full tier still passes | changes to 9, 11 and 12; 82 (added in milestone 4) |
 | 5 | Interaction | The real screen; both modes, all display states, expiry countdown, VoiceOver; `mac-check.sh --ui` passes; display constants retuned | 48 (full), 49–51, 55, 56 (the UI-test clips), 58 |
 | 6 | Acceptance | G2 on the iPhone, then G1 over 7 days | 59 (results recorded) |
 
@@ -3478,6 +3478,18 @@ added during milestone 1, and 80–81 during milestone 2.
     under 1 s once the VM's shared CPU was throttled (see Performance).
     The FFT version needs about a tenth of the arithmetic and is more
     precise, since it works in Double.
+
+##### 82. `scripts/play-g2-tones.sh` (Create)
+
+*   **Proposed Changes**: added in milestone 4. Mac only. It writes the
+    twelve G2 tones with `tuner-synth tones` into `debug-captures/tones/`
+    (git-ignored) if they aren't there yet. Then it plays them with
+    `afplay`, one at a time, in string order (sine, then pluck). Before
+    each tone it waits for Return. With names as arguments
+    (`sine-E2 pluck-A2`) it plays only those.
+*   **Why**: the G2 procedure needed the tones made on the VM and copied
+    to the Mac. The Mac builds them itself, and the pause before each tone
+    leaves time to press Capture on the phone while it plays.
 
 ### Verification Plan
 
